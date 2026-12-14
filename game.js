@@ -2252,3 +2252,325 @@
         ctx.fillStyle = '#221810';
         ctx.strokeStyle = '#ff8800';
         ctx.lineWidth = 3;
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        ctx.strokeRect(this.x, this.y, this.w, this.h);
+        // Hazard chevrons
+        ctx.fillStyle = '#ffaa00';
+        ctx.fillRect(this.x + 8, this.y + this.h * 0.5 - 3, this.w - 16, 6);
+      }
+      ctx.restore();
+    }
+  }
+
+  class MovingPlatform {
+    constructor(def) {
+      this.def = def;
+      this.x = def.x;
+      this.y = def.y;
+      this.w = def.w;
+      this.h = def.h;
+      this.prevX = def.x;
+      this.prevY = def.y;
+      this.time = def.phase || 0;
+      this.kind = 'catwalk';
+    }
+
+    update(dt) {
+      this.prevX = this.x;
+      this.prevY = this.y;
+      this.time += dt * this.def.speed;
+      const offset = Math.sin(this.time) * this.def.range;
+      if (this.def.axis === 'x') this.x = this.def.x + offset;
+      else this.y = this.def.y + offset;
+    }
+
+    get dx() {
+      return this.x - this.prevX;
+    }
+
+    get dy() {
+      return this.y - this.prevY;
+    }
+  }
+
+  /* ==========================================================================
+   * 10. MAIN GAME CONTROLLER & RENDERER
+   * ========================================================================== */
+  class RopeFighterGame {
+    constructor() {
+      this.canvas = document.getElementById('game-canvas');
+      this.ctx = this.canvas.getContext('2d');
+
+      this.sound = new SoundManager();
+      this.saveData = SaveManager.load();
+      this.sound.setConfig(this.saveData.settings.sound, this.saveData.settings.volume);
+
+      this.effects = new EffectsManager();
+      this.rope = new RopeSystem();
+
+      this.state = 'menu'; // 'menu' | 'levels' | 'playing' | 'paused' | 'victory' | 'gameover'
+      this.currentLevelIndex = 0;
+      this.level = null;
+      this.solids = [];
+      this.movingPlatforms = [];
+      this.hazards = [];
+      this.enemies = [];
+      this.player = null;
+
+      this.score = 0;
+      this.combo = 0;
+      this.comboTimer = 0;
+      this.timeRemaining = 0;
+      this.elapsedTime = 0;
+      this.hitstopTimer = 0;
+      this.shakeTimer = 0;
+      this.shakeIntensity = 0;
+      this.victoryDelayTimer = 0;
+      this.menuBgTime = 0;
+
+      this.cam = { x: 0, y: 0 };
+      this.viewW = window.innerWidth;
+      this.viewH = window.innerHeight;
+
+      this.input = {
+        left: false,
+        right: false,
+        reelIn: false,
+        extendOut: false,
+        wheelDelta: 0,
+        mouseX: window.innerWidth * 0.5,
+        mouseY: window.innerHeight * 0.4
+      };
+
+      this._cacheDOM();
+      this._bindEvents();
+      this._resize();
+      this.effects.initAmbient(2200, 1100);
+      this._refreshUI();
+      this._applyTouchVisibility();
+
+      this.lastFrameTime = performance.now();
+      requestAnimationFrame((t) => this._loop(t));
+    }
+
+    _cacheDOM() {
+      this.screens = {
+        menu: document.getElementById('screen-menu'),
+        levels: document.getElementById('screen-levels'),
+        pause: document.getElementById('screen-pause'),
+        victory: document.getElementById('screen-victory'),
+        gameover: document.getElementById('screen-gameover'),
+        howto: document.getElementById('modal-howto'),
+        settings: document.getElementById('modal-settings')
+      };
+      this.hudLayer = document.getElementById('screen-hud');
+      this.touchControlsEl = document.getElementById('touch-controls');
+
+      this.dom = {
+        menuSoundButton: document.getElementById('btn-menu-sound'),
+        hudSoundButton: document.getElementById('btn-hud-sound'),
+        menuSoundDot: document.getElementById('menu-sound-dot'),
+        menuSoundLabel: document.getElementById('menu-sound-label'),
+        levelCard2: document.getElementById('level-card-2'),
+        l2LockNote: document.getElementById('l2-lock-note'),
+        btnStartL2: document.getElementById('btn-start-level-2'),
+        l1BestScore: document.getElementById('l1-best-score'),
+        l1BestTime: document.getElementById('l1-best-time'),
+        l2BestScore: document.getElementById('l2-best-score'),
+        l2BestTime: document.getElementById('l2-best-time'),
+
+        hudLevelCode: document.getElementById('hud-level-code'),
+        hudLevelName: document.getElementById('hud-level-name'),
+        hudHpText: document.getElementById('hud-hp-text'),
+        hudHpTrack: document.querySelector('.hp-track'),
+        hudHpFill: document.getElementById('hud-hp-fill'),
+        hudHpTrail: document.getElementById('hud-hp-trail'),
+        hudGrappleStatus: document.getElementById('hud-grapple-status'),
+        hudComboBadge: document.getElementById('hud-combo-badge'),
+        hudScore: document.getElementById('hud-score'),
+        hudTimer: document.getElementById('hud-timer'),
+        hudTimerCell: document.getElementById('hud-timer-cell'),
+        hudEnemies: document.getElementById('hud-enemies'),
+        hudSoundIcon: document.getElementById('hud-sound-icon'),
+        hudBannerText: document.getElementById('hud-banner-text'),
+
+        settingSound: document.getElementById('setting-sound'),
+        settingVolume: document.getElementById('setting-volume'),
+        settingShake: document.getElementById('setting-shake'),
+        settingTouch: document.getElementById('setting-touch'),
+
+        victoryHeading: document.getElementById('victory-heading'),
+        victorySubtext: document.getElementById('victory-subtext'),
+        victoryScore: document.getElementById('victory-score'),
+        victoryTime: document.getElementById('victory-time'),
+        btnVictoryNext: document.getElementById('btn-victory-next'),
+
+        gameoverReason: document.getElementById('gameover-reason'),
+        gameoverScore: document.getElementById('gameover-score'),
+        gameoverEnemies: document.getElementById('gameover-enemies')
+      };
+    }
+
+    _bindEvents() {
+      window.addEventListener('resize', () => {
+        this._resize();
+        this._applyTouchVisibility();
+      });
+      window.addEventListener('blur', () => this._clearInputState());
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          this._clearInputState();
+          if (this.state === 'playing') this.togglePause();
+        }
+      });
+
+      // Unlock WebAudio on first gesture
+      const unlock = () => this.sound.unlock();
+      window.addEventListener('pointerdown', unlock, { once: true });
+      window.addEventListener('keydown', unlock, { once: true });
+
+      // Main Menu Buttons
+      document.getElementById('btn-play').addEventListener('click', () => this.showScreen('levels'));
+      document.getElementById('btn-howto').addEventListener('click', () => this.openModal('howto'));
+      document.getElementById('btn-settings').addEventListener('click', () => this.openModal('settings'));
+      document.getElementById('btn-menu-sound').addEventListener('click', () => this.toggleSound());
+
+      // Level Select Buttons
+      document.getElementById('btn-levels-back').addEventListener('click', () => this.showScreen('menu'));
+      document.getElementById('btn-start-level-1').addEventListener('click', () => this.startLevel(0));
+      document.getElementById('btn-start-level-2').addEventListener('click', () => {
+        if (this.saveData.unlockedLevel >= 1) this.startLevel(1);
+      });
+
+      // Modals
+      document.getElementById('btn-howto-close').addEventListener('click', () => this.closeModal('howto'));
+      document.getElementById('btn-howto-ok').addEventListener('click', () => this.closeModal('howto'));
+      document.getElementById('btn-settings-close').addEventListener('click', () => this.closeModal('settings'));
+      document.getElementById('btn-settings-ok').addEventListener('click', () => this.closeModal('settings'));
+
+      this.dom.settingSound.addEventListener('change', () => {
+        this.saveData.settings.sound = this.dom.settingSound.checked;
+        this.sound.setConfig(this.saveData.settings.sound, this.saveData.settings.volume);
+        SaveManager.save(this.saveData);
+        this._refreshUI();
+      });
+
+      this.dom.settingVolume.addEventListener('input', () => {
+        this.saveData.settings.volume = Number(this.dom.settingVolume.value) / 100;
+        this.sound.setConfig(this.saveData.settings.sound, this.saveData.settings.volume);
+        SaveManager.save(this.saveData);
+      });
+
+      this.dom.settingShake.addEventListener('change', () => {
+        this.saveData.settings.shake = this.dom.settingShake.checked;
+        SaveManager.save(this.saveData);
+      });
+
+      this.dom.settingTouch.addEventListener('change', () => {
+        this.saveData.settings.touch = this.dom.settingTouch.value;
+        SaveManager.save(this.saveData);
+        this._applyTouchVisibility();
+      });
+
+      document.getElementById('btn-reset-progress').addEventListener('click', () => {
+        if (!window.confirm('Reset all unlocked levels and best scores?')) return;
+        this.saveData.unlockedLevel = 0;
+        this.saveData.bestScores = [0, 0];
+        this.saveData.bestTimes = [null, null];
+        SaveManager.save(this.saveData);
+        this._refreshUI();
+      });
+
+      // HUD Buttons
+      document.getElementById('btn-hud-sound').addEventListener('click', () => this.toggleSound());
+      document.getElementById('btn-hud-restart').addEventListener('click', () => this.startLevel(this.currentLevelIndex));
+      document.getElementById('btn-hud-pause').addEventListener('click', () => this.togglePause());
+
+      // Pause Screen Buttons
+      document.getElementById('btn-pause-resume').addEventListener('click', () => this.togglePause());
+      document.getElementById('btn-pause-restart').addEventListener('click', () => this.startLevel(this.currentLevelIndex));
+      document.getElementById('btn-pause-howto').addEventListener('click', () => this.openModal('howto'));
+      document.getElementById('btn-pause-levels').addEventListener('click', () => this.showScreen('levels'));
+      document.getElementById('btn-pause-menu').addEventListener('click', () => this.showScreen('menu'));
+
+      // Victory Buttons
+      document.getElementById('btn-victory-next').addEventListener('click', () => {
+        if (this.currentLevelIndex < LEVELS.length - 1) {
+          this.startLevel(this.currentLevelIndex + 1);
+        } else {
+          this.showScreen('levels');
+        }
+      });
+      document.getElementById('btn-victory-replay').addEventListener('click', () => this.startLevel(this.currentLevelIndex));
+      document.getElementById('btn-victory-levels').addEventListener('click', () => this.showScreen('levels'));
+      document.getElementById('btn-victory-menu').addEventListener('click', () => this.showScreen('menu'));
+
+      // Game Over Buttons
+      document.getElementById('btn-gameover-retry').addEventListener('click', () => this.startLevel(this.currentLevelIndex));
+      document.getElementById('btn-gameover-levels').addEventListener('click', () => this.showScreen('levels'));
+      document.getElementById('btn-gameover-menu').addEventListener('click', () => this.showScreen('menu'));
+
+      // Keyboard Controls
+      window.addEventListener('keydown', (e) => this._onKeyDown(e));
+      window.addEventListener('keyup', (e) => this._onKeyUp(e));
+
+      // Mouse / Pointer Aiming & Actions on Canvas
+      this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      this.canvas.addEventListener('mousemove', (e) => {
+        const rect = this.canvas.getBoundingClientRect();
+        this.input.mouseX = e.clientX - rect.left;
+        this.input.mouseY = e.clientY - rect.top;
+      });
+
+      this.canvas.addEventListener('mousedown', (e) => {
+        if (this.state !== 'playing') return;
+        const rect = this.canvas.getBoundingClientRect();
+        this.input.mouseX = e.clientX - rect.left;
+        this.input.mouseY = e.clientY - rect.top;
+
+        if (e.button === 0) {
+          this._handleGrappleAction();
+        } else if (e.button === 2) {
+          this._handleAttackAction();
+        }
+      });
+
+      this.canvas.addEventListener(
+        'wheel',
+        (e) => {
+          if (this.state !== 'playing') return;
+          e.preventDefault();
+          if (this.rope.mode === 'attached') {
+            this.input.wheelDelta += Math.sign(e.deltaY) * 44;
+          }
+        },
+        { passive: false }
+      );
+
+      // Mobile Touch Controls
+      this._bindTouchBtn('touch-left', (down) => (this.input.left = down));
+      this._bindTouchBtn('touch-right', (down) => (this.input.right = down));
+      this._bindTouchBtn('touch-jump', (down) => {
+        if (down && this.state === 'playing' && this.player) this.player.triggerJump();
+      });
+      this._bindTouchBtn('touch-grapple', (down) => {
+        if (down && this.state === 'playing') this._handleTouchGrapple();
+      });
+      this._bindTouchBtn('touch-attack', (down) => {
+        if (down && this.state === 'playing') this._handleTouchAttack();
+      });
+    }
+
+    _bindTouchBtn(id, handler) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const start = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        e.preventDefault();
+        this.sound.unlock();
+        el.classList.add('active');
+        handler(true);
+        if (e.pointerId !== undefined) el.setPointerCapture(e.pointerId);
+      };
+      const end = (e) => {
+        if (!el.classList.contains('active')) return;
