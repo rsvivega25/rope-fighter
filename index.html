@@ -229,3 +229,119 @@
         <div class="modal-footer">
           <button id="btn-howto-ok" class="btn btn-primary" type="button">READY TO FIGHT</button>
         </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: SETTINGS ==================== -->
+    <section id="modal-settings" class="screen modal-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="modal-card panel-glass modal-card--sm">
+        <header class="modal-header">
+          <h2 class="panel-title">SETTINGS</h2>
+          <button id="btn-settings-close" class="btn btn-icon btn-sm" type="button" aria-label="Close">&times;</button>
+        </header>
+        <div class="settings-list">
+          <label class="setting-row">
+            <span>Sound Effects &amp; Synth</span>
+            <input id="setting-sound" type="checkbox" checked />
+          </label>
+          <label class="setting-row">
+            <span>Master Volume</span>
+            <input id="setting-volume" type="range" min="0" max="100" value="75" />
+          </label>
+          <label class="setting-row">
+            <span>Screen Shake Effects</span>
+            <input id="setting-shake" type="checkbox" checked />
+          </label>
+          <label class="setting-row">
+            <span>Touch Controls Overlay</span>
+            <select id="setting-touch" class="select-input">
+              <option value="auto">Auto (Touch / Narrow)</option>
+              <option value="on">Always On</option>
+              <option value="off">Always Off</option>
+            </select>
+          </label>
+          <div class="setting-row setting-row--danger">
+            <span>Reset Unlock Progress</span>
+            <button id="btn-reset-progress" class="btn btn-danger btn-sm" type="button">RESET</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-settings-ok" class="btn btn-primary" type="button">SAVE &amp; CLOSE</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: PAUSE ==================== -->
+    <section id="screen-pause" class="screen modal-backdrop" role="dialog" aria-modal="true" aria-label="Game Paused">
+      <div class="modal-card panel-glass modal-card--sm">
+        <p class="eyebrow">SIMULATION HALTED</p>
+        <h2 class="panel-title">PAUSED</h2>
+        <div class="modal-stack">
+          <button id="btn-pause-resume" class="btn btn-primary" type="button">RESUME</button>
+          <button id="btn-pause-restart" class="btn btn-secondary" type="button">RESTART LEVEL</button>
+          <button id="btn-pause-howto" class="btn btn-secondary" type="button">HOW TO PLAY</button>
+          <button id="btn-pause-levels" class="btn btn-secondary" type="button">LEVEL SELECT</button>
+          <button id="btn-pause-menu" class="btn btn-ghost" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: VICTORY ==================== -->
+    <section id="screen-victory" class="screen modal-backdrop" role="dialog" aria-modal="true" aria-label="Victory">
+      <div class="modal-card panel-glass victory-card">
+        <div class="result-badge victory-badge">SECTOR CLEARED</div>
+        <h2 id="victory-heading" class="panel-title">LEVEL COMPLETED!</h2>
+        <p id="victory-subtext" class="result-subtext">All hostiles neutralized.</p>
+
+        <div class="result-stats">
+          <div class="result-stat-box">
+            <span class="stat-lbl">FINAL SCORE</span>
+            <span id="victory-score" class="result-stat-val">0</span>
+          </div>
+          <div class="result-stat-box">
+            <span class="stat-lbl">TIME TAKEN</span>
+            <span id="victory-time" class="result-stat-val">00:00</span>
+          </div>
+        </div>
+
+        <div class="modal-stack">
+          <button id="btn-victory-next" class="btn btn-primary" type="button">NEXT LEVEL &rarr;</button>
+          <div class="menu-row">
+            <button id="btn-victory-replay" class="btn btn-secondary" type="button">REPLAY</button>
+            <button id="btn-victory-levels" class="btn btn-secondary" type="button">LEVELS</button>
+          </div>
+          <button id="btn-victory-menu" class="btn btn-ghost" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: GAME OVER ==================== -->
+    <section id="screen-gameover" class="screen modal-backdrop" role="dialog" aria-modal="true" aria-label="Game Over">
+      <div class="modal-card panel-glass gameover-card">
+        <div class="result-badge gameover-badge">DEFEATED</div>
+        <h2 class="panel-title">GAME OVER</h2>
+        <p id="gameover-reason" class="result-subtext">Fighter incapacitated in the arena.</p>
+
+        <div class="result-stats">
+          <div class="result-stat-box">
+            <span class="stat-lbl">SCORE</span>
+            <span id="gameover-score" class="result-stat-val">0</span>
+          </div>
+          <div class="result-stat-box">
+            <span class="stat-lbl">ENEMIES LEFT</span>
+            <span id="gameover-enemies" class="result-stat-val">0</span>
+          </div>
+        </div>
+
+        <div class="modal-stack">
+          <button id="btn-gameover-retry" class="btn btn-primary" type="button">RETRY LEVEL</button>
+          <button id="btn-gameover-levels" class="btn btn-secondary" type="button">LEVEL SELECT</button>
+          <button id="btn-gameover-menu" class="btn btn-ghost" type="button">MAIN MENU</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
