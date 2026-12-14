@@ -320,3 +320,325 @@
         // Ignore storage quota errors
       }
     }
+  }
+
+  /* ==========================================================================
+   * 4. VISUAL EFFECTS (PARTICLES, SHOCKWAVES, FLOATING NUMBERS)
+   * ========================================================================== */
+  class EffectsManager {
+    constructor() {
+      this.particles = [];
+      this.shockwaves = [];
+      this.texts = [];
+      this.ambientDust = [];
+    }
+
+    initAmbient(worldW, worldH) {
+      this.ambientDust = [];
+      for (let i = 0; i < 95; i++) {
+        this.ambientDust.push({
+          x: Math.random() * worldW,
+          y: Math.random() * worldH,
+          vx: -18 - Math.random() * 24,
+          vy: 45 + Math.random() * 65,
+          size: 1 + Math.random() * 2.2,
+          alpha: 0.15 + Math.random() * 0.45,
+          isEmber: Math.random() < 0.25
+        });
+      }
+    }
+
+    clearCombat() {
+      this.particles = [];
+      this.shockwaves = [];
+      this.texts = [];
+    }
+
+    spawnSparks(x, y, color = '#00e5ff', count = 14, speed = 340) {
+      for (let i = 0; i < count; i++) {
+        if (this.particles.length >= MAX_PARTICLES) break;
+        const ang = Math.random() * Math.PI * 2;
+        const spd = speed * (0.3 + Math.random() * 0.85);
+        this.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          life: 0.25 + Math.random() * 0.35,
+          maxLife: 0.6,
+          size: 2 + Math.random() * 3.5,
+          color,
+          gravity: 540
+        });
+      }
+    }
+
+    spawnDust(x, y, vxBase = 0, count = 5) {
+      for (let i = 0; i < count; i++) {
+        if (this.particles.length >= MAX_PARTICLES) break;
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 16,
+          y: y - Math.random() * 6,
+          vx: vxBase + (Math.random() - 0.5) * 80,
+          vy: -20 - Math.random() * 60,
+          life: 0.22 + Math.random() * 0.2,
+          maxLife: 0.42,
+          size: 2.5 + Math.random() * 3,
+          color: 'rgba(180, 210, 235, 0.7)',
+          gravity: -20
+        });
+      }
+    }
+
+    spawnShockwave(x, y, color = '#00e5ff', maxRadius = 64) {
+      if (this.shockwaves.length >= MAX_SHOCKWAVES) return;
+      this.shockwaves.push({
+        x,
+        y,
+        radius: 6,
+        maxRadius,
+        life: 0.28,
+        maxLife: 0.28,
+        color
+      });
+    }
+
+    spawnText(x, y, text, color = '#ffffff', scale = 1) {
+      if (this.texts.length >= MAX_FLOATING_TEXTS) return;
+      this.texts.push({
+        x,
+        y,
+        vy: -58,
+        text,
+        color,
+        scale,
+        life: 0.9,
+        maxLife: 0.9
+      });
+    }
+
+    update(dt, worldW, worldH) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const p = this.particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        p.vy += p.gravity * dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
+
+      for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+        const s = this.shockwaves[i];
+        s.life -= dt;
+        if (s.life <= 0) {
+          this.shockwaves.splice(i, 1);
+          continue;
+        }
+        const progress = 1 - s.life / s.maxLife;
+        s.radius = lerp(6, s.maxRadius, progress);
+      }
+
+      for (let i = this.texts.length - 1; i >= 0; i--) {
+        const t = this.texts[i];
+        t.life -= dt;
+        if (t.life <= 0) {
+          this.texts.splice(i, 1);
+          continue;
+        }
+        t.y += t.vy * dt;
+        t.vy *= 0.95;
+      }
+
+      for (let i = 0; i < this.ambientDust.length; i++) {
+        const d = this.ambientDust[i];
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        if (d.y > worldH) {
+          d.y = -10;
+          d.x = Math.random() * worldW;
+        }
+        if (d.x < 0) d.x += worldW;
+      }
+    }
+
+    draw(ctx) {
+      // Shockwaves
+      for (let i = 0; i < this.shockwaves.length; i++) {
+        const s = this.shockwaves[i];
+        const alpha = clamp(s.life / s.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 3 * alpha + 1;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Particles
+      for (let i = 0; i < this.particles.length; i++) {
+        const p = this.particles[i];
+        const alpha = clamp(p.life / p.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha + 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Floating texts
+      for (let i = 0; i < this.texts.length; i++) {
+        const t = this.texts[i];
+        const alpha = clamp(t.life / t.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `900 ${Math.round(15 * t.scale)}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(4, 8, 14, 0.9)';
+        ctx.strokeText(t.text, t.x, t.y);
+        ctx.fillStyle = t.color;
+        ctx.fillText(t.text, t.x, t.y);
+        ctx.restore();
+      }
+    }
+
+    drawAmbient(ctx, camX, camY, viewW, viewH) {
+      ctx.save();
+      for (let i = 0; i < this.ambientDust.length; i++) {
+        const d = this.ambientDust[i];
+        if (d.x < camX - 40 || d.x > camX + viewW + 40 || d.y < camY - 40 || d.y > camY + viewH + 40) {
+          continue;
+        }
+        ctx.globalAlpha = d.alpha;
+        if (d.isEmber) {
+          ctx.fillStyle = '#ffaa33';
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = 'rgba(130, 210, 255, 0.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x - 3, d.y + 12);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * 5. LEVEL DEFINITIONS (TRAINING ARENA & CHAOS ARENA)
+   * ========================================================================== */
+  const LEVELS = [
+    {
+      id: 0,
+      code: 'LVL 01',
+      name: 'TRAINING ARENA',
+      difficulty: 'MEDIUM',
+      theme: 'rooftop',
+      timeLimit: 180,
+      worldW: 2450,
+      worldH: 1020,
+      spawn: { x: 160, y: 610 },
+      tutorialSteps: [
+        {
+          minX: 0,
+          maxX: 1080,
+          banner: 'STEP 1 (MOVEMENT): Aim at glowing anchors & Left-Click to swing over the gap and tall barrier. [W/S] Rope Length, [E] Release.'
+        },
+        {
+          minX: 1080,
+          maxX: 2500,
+          banner: 'STEP 2 (ROPE COMBAT): Aim at an enemy & Right-Click to GRAB & PULL them, then Right-Click again to THROW them into walls!'
+        }
+      ],
+      worldSigns: [
+        { x: 260, y: 540, title: 'STEP 1: ROPE TRAVERSAL', sub: 'LMB Anchor  |  A / D Swing  |  W / S Length  |  E Release' },
+        { x: 760, y: 390, title: 'SWING OVER BARRIER', sub: 'Latch overhead anchor & reel up with W' },
+        { x: 1360, y: 420, title: 'STEP 2: ROPE ATTACKS', sub: 'RMB Grab & Pull Enemy  ->  RMB Throw!' }
+      ],
+      platforms: [
+        // Boundary walls
+        { x: 0, y: 0, w: 40, h: 1020, kind: 'wall' },
+        { x: 2410, y: 0, w: 40, h: 1020, kind: 'wall' },
+        { x: 0, y: 0, w: 2450, h: 36, kind: 'ceiling' },
+
+        // Step 1 entry deck
+        { x: 40, y: 700, w: 380, h: 320, kind: 'deck' },
+        // Safety lower training floor in gap (with spring/anchor recovery, non-lethal)
+        { x: 420, y: 920, w: 320, h: 100, kind: 'safety' },
+        // Step 1 mid-to-barrier deck
+        { x: 740, y: 700, w: 360, h: 320, kind: 'deck' },
+        // Tall static barrier wall to swing over!
+        { x: 800, y: 470, w: 72, h: 230, kind: 'obstacle' },
+
+        // Step 2 Combat Arena main floor
+        { x: 1100, y: 700, w: 1310, h: 320, kind: 'deck' },
+        // Step 2 elevated steel catwalks
+        { x: 1260, y: 530, w: 290, h: 26, kind: 'catwalk' },
+        { x: 1750, y: 500, w: 320, h: 26, kind: 'catwalk' },
+        // Static cover blocks for wall-slam targets
+        { x: 1580, y: 620, w: 75, h: 80, kind: 'obstacle' },
+        { x: 2070, y: 610, w: 80, h: 90, kind: 'obstacle' }
+      ],
+      jumpPads: [
+        { x: 520, y: 904, w: 120, h: 16, boostY: -980 }
+      ],
+      anchors: [
+        { x: 510, y: 390, label: 'A1' },
+        { x: 730, y: 310, label: 'A2' },
+        { x: 960, y: 300, label: 'A3' },
+        { x: 1350, y: 300, label: 'A4' },
+        { x: 1690, y: 270, label: 'A5' },
+        { x: 2050, y: 300, label: 'A6' }
+      ],
+      hazards: [],
+      movingPlatforms: [],
+      enemies: [
+        { type: 'basic', x: 1380, y: 640 },
+        { type: 'basic', x: 1840, y: 640 },
+        { type: 'basic', x: 1900, y: 440 }
+      ]
+    },
+    {
+      id: 1,
+      code: 'LVL 02',
+      name: 'CHAOS ARENA',
+      difficulty: 'HARD',
+      theme: 'foundry',
+      timeLimit: 150,
+      worldW: 2800,
+      worldH: 1180,
+      spawn: { x: 180, y: 790 },
+      tutorialSteps: [
+        {
+          minX: 0,
+          maxX: 2900,
+          banner: 'CHAOS ARENA: Eliminate all 6 hostiles! Dodge plasma saws & crushers — or throw enemies into them for massive damage!'
+        }
+      ],
+      worldSigns: [
+        { x: 300, y: 700, title: 'CHAOS FOUNDRY', sub: 'Avoid moving hazards & swing across shafts' },
+        { x: 1400, y: 230, title: 'CENTRAL CORE', sub: 'Throw heavy Juggernauts into hazards or walls!' }
+      ],
+      platforms: [
+        // Outer bounds
+        { x: 0, y: 0, w: 40, h: 1180, kind: 'wall' },
+        { x: 2760, y: 0, w: 40, h: 1180, kind: 'wall' },
+        { x: 0, y: 0, w: 2800, h: 36, kind: 'ceiling' },
+
+        // Left sector deck
+        { x: 40, y: 880, w: 700, h: 300, kind: 'deck' },
+        // Center island
+        { x: 1120, y: 830, w: 560, h: 350, kind: 'deck' },
+        // Right sector deck
+        { x: 2060, y: 880, w: 700, h: 300, kind: 'deck' },
