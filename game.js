@@ -642,3 +642,325 @@
         { x: 1120, y: 830, w: 560, h: 350, kind: 'deck' },
         // Right sector deck
         { x: 2060, y: 880, w: 700, h: 300, kind: 'deck' },
+
+        // Deep plasma pit floors (hazard zones at bottom)
+        { x: 740, y: 1120, w: 380, h: 60, kind: 'deck' },
+        { x: 1680, y: 1120, w: 380, h: 60, kind: 'deck' },
+
+        // Mid-tier catwalks
+        { x: 260, y: 650, w: 340, h: 26, kind: 'catwalk' },
+        { x: 840, y: 580, w: 240, h: 26, kind: 'catwalk' },
+        { x: 1720, y: 580, w: 240, h: 26, kind: 'catwalk' },
+        { x: 2200, y: 650, w: 340, h: 26, kind: 'catwalk' },
+
+        // High rafters
+        { x: 600, y: 390, w: 300, h: 26, kind: 'catwalk' },
+        { x: 1220, y: 360, w: 360, h: 26, kind: 'catwalk' },
+        { x: 1900, y: 390, w: 300, h: 26, kind: 'catwalk' },
+
+        // Tactical pillars/obstacles
+        { x: 520, y: 780, w: 70, h: 100, kind: 'obstacle' },
+        { x: 1365, y: 710, w: 70, h: 120, kind: 'obstacle' },
+        { x: 2210, y: 780, w: 70, h: 100, kind: 'obstacle' }
+      ],
+      jumpPads: [],
+      anchors: [
+        { x: 430, y: 450, label: 'C1' },
+        { x: 780, y: 240, label: 'C2' },
+        { x: 960, y: 410, label: 'C3' },
+        { x: 1180, y: 210, label: 'C4' },
+        { x: 1400, y: 190, label: 'C5' },
+        { x: 1620, y: 210, label: 'C6' },
+        { x: 1840, y: 410, label: 'C7' },
+        { x: 2020, y: 240, label: 'C8' },
+        { x: 2370, y: 450, label: 'C9' }
+      ],
+      movingPlatforms: [
+        { x: 780, y: 860, w: 150, h: 24, axis: 'x', range: 170, speed: 1.55, phase: 0 },
+        { x: 1870, y: 860, w: 150, h: 24, axis: 'x', range: 170, speed: 1.55, phase: Math.PI }
+      ],
+      hazards: [
+        // Pit plasma floors
+        { kind: 'plasma_floor', x: 740, y: 1094, w: 380, h: 28, damage: 22 },
+        { kind: 'plasma_floor', x: 1680, y: 1094, w: 380, h: 28, damage: 22 },
+        // Moving plasma saw drones
+        { kind: 'saw', x: 930, y: 720, r: 28, axis: 'y', range: 140, speed: 2.3, phase: 0, damage: 20 },
+        { kind: 'saw', x: 1870, y: 720, r: 28, axis: 'y', range: 140, speed: 2.3, phase: 1.8, damage: 20 },
+        { kind: 'saw', x: 1400, y: 540, r: 30, axis: 'x', range: 260, speed: 2.1, phase: 0.7, damage: 22 },
+        // Moving vertical shock crusher
+        { kind: 'crusher', x: 560, y: 500, w: 54, h: 54, axis: 'y', range: 130, speed: 2.4, phase: 0.4, damage: 24 },
+        { kind: 'crusher', x: 2186, y: 500, w: 54, h: 54, axis: 'y', range: 130, speed: 2.4, phase: 2.1, damage: 24 }
+      ],
+      enemies: [
+        { type: 'basic', x: 420, y: 590 },
+        { type: 'fast', x: 1220, y: 770 },
+        { type: 'heavy', x: 1520, y: 770 },
+        { type: 'fast', x: 1400, y: 300 },
+        { type: 'basic', x: 2360, y: 590 },
+        { type: 'heavy', x: 2460, y: 820 }
+      ]
+    }
+  ];
+
+  /* ==========================================================================
+   * 6. ROPE SYSTEM (PENDULUM, WRAPPING, ENEMY GRAB/PULL/THROW)
+   * ========================================================================== */
+  class RopeSystem {
+    constructor() {
+      this.reset();
+    }
+
+    reset() {
+      this.mode = 'idle'; // 'idle' | 'shooting' | 'attached' | 'grabbed_enemy'
+      this.shotKind = 'anchor'; // 'anchor' | 'enemy'
+      this.tipX = 0;
+      this.tipY = 0;
+      this.targetX = 0;
+      this.targetY = 0;
+      this.shotDirX = 0;
+      this.shotDirY = 0;
+      this.pivots = []; // [{ x, y }] pivots[0] is nearest to player, last is anchor
+      this.totalLength = 0;
+      this.tension = 0;
+      this.statusText = 'READY';
+      this.statusClass = 'status-ready';
+      this.blockedTimer = 0;
+      this.glowPulse = 0;
+      this.grabbedEnemy = null;
+      this.grabTimer = 0;
+      this.pullBoostTimer = 0;
+      this.whipAnim = null; // { x1, y1, x2, y2, life, maxLife }
+    }
+
+    setStatus(text, cssClass) {
+      this.statusText = text;
+      this.statusClass = cssClass;
+    }
+
+    /**
+     * Find best anchor near aim point or ray within MAX_ROPE_LENGTH
+     */
+    findTargetAnchor(player, aimX, aimY, anchors, solids) {
+      const px = player.cx;
+      const py = player.cy - 6;
+      const aimDx = aimX - px;
+      const aimDy = aimY - py;
+      const aimLen = Math.hypot(aimDx, aimDy) || 1;
+      const dirX = aimDx / aimLen;
+      const dirY = aimDy / aimLen;
+
+      let best = null;
+      let bestScore = Infinity;
+
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        const dPlayer = dist(px, py, a.x, a.y);
+        if (dPlayer > MAX_ROPE_LENGTH || dPlayer < 35) continue;
+
+        const dCursor = dist(aimX, aimY, a.x, a.y);
+        const dRay = pointToSegmentDist(
+          a.x,
+          a.y,
+          px,
+          py,
+          px + dirX * MAX_ROPE_LENGTH,
+          py + dirY * MAX_ROPE_LENGTH
+        );
+
+        // Must be reasonably close to cursor or aim ray
+        if (dCursor > 115 && dRay > 78) continue;
+
+        // Check if line of sight is blocked by a solid obstacle
+        let blocked = false;
+        for (let j = 0; j < solids.length; j++) {
+          const hit = segmentVsAABB(px, py, a.x, a.y, solids[j], -2);
+          if (hit && hit.t < 0.96) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+
+        const score = dCursor * 0.7 + dRay * 0.8;
+        if (score < bestScore) {
+          bestScore = score;
+          best = a;
+        }
+      }
+      return best;
+    }
+
+    /**
+     * Find best enemy near aim ray / cursor for Right-Click grab
+     */
+    findTargetEnemy(player, aimX, aimY, enemies, solids) {
+      const px = player.cx;
+      const py = player.cy - 6;
+      const aimDx = aimX - px;
+      const aimDy = aimY - py;
+      const aimLen = Math.hypot(aimDx, aimDy) || 1;
+      const dirX = aimDx / aimLen;
+      const dirY = aimDy / aimLen;
+
+      let best = null;
+      let bestScore = Infinity;
+
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (e.dead) continue;
+        const dPlayer = dist(px, py, e.cx, e.cy);
+        if (dPlayer > ENEMY_HOOK_RANGE) continue;
+
+        const dCursor = dist(aimX, aimY, e.cx, e.cy);
+        const dRay = pointToSegmentDist(
+          e.cx,
+          e.cy,
+          px,
+          py,
+          px + dirX * ENEMY_HOOK_RANGE,
+          py + dirY * ENEMY_HOOK_RANGE
+        );
+
+        // Generous lock-on cone toward aimed enemy
+        if (dCursor > 105 && dRay > 68) continue;
+
+        let blocked = false;
+        for (let j = 0; j < solids.length; j++) {
+          const hit = segmentVsAABB(px, py, e.cx, e.cy, solids[j], -2);
+          if (hit && hit.t < 0.95) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+
+        const score = dCursor * 0.65 + dRay * 0.9;
+        if (score < bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      return best;
+    }
+
+    /**
+     * Shoot grapple rope toward an anchor or grappleable surface
+     */
+    shootAnchor(player, aimX, aimY, anchors, solids, effects, sound) {
+      const px = player.cx;
+      const py = player.cy - 6;
+
+      // 1. Try magnetic lock onto anchor point
+      const anchor = this.findTargetAnchor(player, aimX, aimY, anchors, solids);
+      if (anchor) {
+        this._startShot(px, py, anchor.x, anchor.y, 'anchor', null, sound);
+        return true;
+      }
+
+      // 2. Otherwise raycast along aim direction for valid solid surfaces
+      const dx = aimX - px;
+      const dy = aimY - py;
+      const len = Math.hypot(dx, dy) || 1;
+      const endX = px + (dx / len) * MAX_ROPE_LENGTH;
+      const endY = py + (dy / len) * MAX_ROPE_LENGTH;
+
+      let closestHit = null;
+      let hitBox = null;
+      for (let i = 0; i < solids.length; i++) {
+        const box = solids[i];
+        const hit = segmentVsAABB(px, py, endX, endY, box, 0);
+        if (hit && (!closestHit || hit.t < closestHit.t)) {
+          closestHit = hit;
+          hitBox = box;
+        }
+      }
+
+      if (closestHit && hitBox) {
+        // Allow attaching to walls, ceilings, obstacles, catwalks, and deck edges
+        const hitDist = dist(px, py, closestHit.x, closestHit.y);
+        if (hitDist >= 35) {
+          this._startShot(px, py, closestHit.x, closestHit.y, 'anchor', null, sound);
+          return true;
+        }
+      }
+
+      // Missed / blocked feedback
+      this.blockedTimer = 0.7;
+      this.setStatus('NO ANCHOR', 'status-blocked');
+      effects.spawnSparks(px + (dx / len) * 65, py + (dy / len) * 65, '#ffaa00', 7, 180);
+      this.whipAnim = {
+        x1: px,
+        y1: py,
+        x2: px + (dx / len) * 140,
+        y2: py + (dy / len) * 140,
+        life: 0.14,
+        maxLife: 0.14,
+        color: '#ffaa00'
+      };
+      sound.ropeBlocked();
+      return false;
+    }
+
+    /**
+     * Shoot rope hook at enemy or trigger whip attack
+     */
+    grabOrAttackEnemy(player, aimX, aimY, enemies, solids, game) {
+      // If currently holding a grabbed enemy -> THROW THEM!
+      if (this.mode === 'grabbed_enemy' && this.grabbedEnemy && !this.grabbedEnemy.dead) {
+        this.throwGrabbedEnemy(player, aimX, aimY, game);
+        return 'throw';
+      }
+
+      // Look for aimed enemy to hook & pull
+      const target = this.findTargetEnemy(player, aimX, aimY, enemies, solids);
+      if (target) {
+        const px = player.cx;
+        const py = player.cy - 6;
+        this._startShot(px, py, target.cx, target.cy, 'enemy', target, game.sound);
+        return 'grab';
+      }
+
+      // Fallback: fast rope whip slash in aim direction
+      return 'whip';
+    }
+
+    _startShot(px, py, tx, ty, kind, enemyTarget, sound) {
+      this.mode = 'shooting';
+      this.shotKind = kind;
+      this.tipX = px;
+      this.tipY = py;
+      this.targetX = tx;
+      this.targetY = ty;
+      const d = Math.hypot(tx - px, ty - py) || 1;
+      this.shotDirX = (tx - px) / d;
+      this.shotDirY = (ty - py) / d;
+      this.grabbedEnemy = enemyTarget;
+      this.pivots = [];
+      this.setStatus('SHOOTING', 'status-swinging');
+      sound.ropeShoot();
+    }
+
+    throwGrabbedEnemy(player, aimX, aimY, game) {
+      const e = this.grabbedEnemy;
+      if (!e) return;
+
+      const dx = aimX - e.cx;
+      const dy = aimY - e.cy;
+      const len = Math.hypot(dx, dy) || 1;
+      let dirX = dx / len;
+      let dirY = dy / len;
+
+      // Slight upward bias if aiming almost horizontal so throws fly nicely
+      if (dirY > 0.25 && Math.abs(dirX) > 0.7) {
+        dirY -= 0.18;
+      }
+      const norm = Math.hypot(dirX, dirY) || 1;
+      dirX /= norm;
+      dirY /= norm;
+
+      const throwSpeed = e.type === 'heavy' ? 860 : 1080;
+      e.vx = dirX * throwSpeed;
+      e.vy = dirY * throwSpeed - 120;
+      e.state = 'thrown';
+      e.thrownTimer = 0.85;
+      e.stunTimer = 0.85;
