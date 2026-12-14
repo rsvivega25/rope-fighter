@@ -113,3 +113,119 @@
             <span id="hud-level-name" class="hud-level-title">TRAINING ARENA</span>
           </div>
           <div class="hp-bar-wrap">
+            <div class="hp-label-row">
+              <span>FIGHTER HP</span>
+              <span id="hud-hp-text">100 / 100</span>
+            </div>
+            <div class="hp-track" role="progressbar" aria-label="Fighter health" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+              <div id="hud-hp-trail" class="hp-trail"></div>
+              <div id="hud-hp-fill" class="hp-fill"></div>
+            </div>
+          </div>
+          <div class="grapple-status-row">
+            <span class="grapple-label">ROPE</span>
+            <span id="hud-grapple-status" class="grapple-pill status-ready" role="status" aria-live="polite">READY</span>
+            <span id="hud-combo-badge" class="combo-pill hidden">x2 COMBO</span>
+          </div>
+        </div>
+
+        <!-- Center: Timer, Score, Enemies Remaining -->
+        <div class="hud-block hud-center-block">
+          <div class="stat-cell">
+            <span class="stat-lbl">SCORE</span>
+            <span id="hud-score" class="stat-val">0000</span>
+          </div>
+          <div class="stat-cell stat-cell--timer" id="hud-timer-cell">
+            <span class="stat-lbl">TIME</span>
+            <span id="hud-timer" class="stat-val">03:00</span>
+          </div>
+          <div class="stat-cell">
+            <span class="stat-lbl">ENEMIES</span>
+            <span id="hud-enemies" class="stat-val">0</span>
+          </div>
+        </div>
+
+        <!-- Right: Quick Actions -->
+        <div class="hud-block hud-actions-block">
+          <button id="btn-hud-sound" class="btn btn-icon" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound" aria-pressed="true">
+            <span id="hud-sound-icon">SND</span>
+          </button>
+          <button id="btn-hud-restart" class="btn btn-icon" type="button" title="Restart Level (R)" aria-label="Restart Level">
+            &#8635;
+          </button>
+          <button id="btn-hud-pause" class="btn btn-icon" type="button" title="Pause (ESC)" aria-label="Pause Game">
+            &#10074;&#10074;
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic Objective / Tutorial Banner -->
+      <div id="hud-banner" class="hud-banner">
+        <span class="banner-pulse"></span>
+        <span id="hud-banner-text" role="status" aria-live="polite">STEP 1: Aim with Mouse and press Left Click on an Anchor to swing across the gap.</span>
+      </div>
+
+      <!-- Desktop Subtle Control Bar -->
+      <div class="hud-desktop-hints">
+        <span><kbd>LMB</kbd> Grapple Anchor</span>
+        <span><kbd>W</kbd>/<kbd>S</kbd> or <kbd>Wheel</kbd> Rope Length</span>
+        <span><kbd>E</kbd> Release</span>
+        <span><kbd>RMB</kbd> Grab / Pull / Throw Enemy</span>
+        <span><kbd>R</kbd> Restart</span>
+        <span><kbd>ESC</kbd> Pause</span>
+      </div>
+
+      <!-- Mobile Touch Controls Overlay -->
+      <div id="touch-controls" class="touch-controls hidden" aria-label="Touch Controls">
+        <div class="touch-left-pad">
+          <button id="touch-left" class="touch-btn touch-move" type="button" aria-label="Move Left">&#9664;</button>
+          <button id="touch-right" class="touch-btn touch-move" type="button" aria-label="Move Right">&#9654;</button>
+        </div>
+        <div class="touch-right-pad">
+          <button id="touch-grapple" class="touch-btn touch-action touch-grapple" type="button" aria-label="Grapple">GRAPPLE</button>
+          <button id="touch-attack" class="touch-btn touch-action touch-attack" type="button" aria-label="Attack or Grab Enemy">ATTACK</button>
+          <button id="touch-jump" class="touch-btn touch-action touch-jump" type="button" aria-label="Jump">JUMP</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODAL: HOW TO PLAY ==================== -->
+    <section id="modal-howto" class="screen modal-backdrop" role="dialog" aria-modal="true" aria-label="How to Play">
+      <div class="modal-card panel-glass">
+        <header class="modal-header">
+          <h2 class="panel-title">COMBAT &amp; ROPE MANUAL</h2>
+          <button id="btn-howto-close" class="btn btn-icon btn-sm" type="button" aria-label="Close">&times;</button>
+        </header>
+        <div class="howto-grid">
+          <div class="howto-box">
+            <span class="howto-num cyan">01</span>
+            <div>
+              <h3>MOVEMENT &amp; SWINGING</h3>
+              <p>Move with <strong>A / D</strong> (or Arrow keys) and jump with <strong>SPACE</strong>. Aim with your mouse and press <strong>Left Click</strong> to latch onto glowing overhead anchors.</p>
+            </div>
+          </div>
+          <div class="howto-box">
+            <span class="howto-num amber">02</span>
+            <div>
+              <h3>ROPE LENGTH &amp; RELEASE</h3>
+              <p>While swinging, press <strong>W / Up</strong> (or Scroll Up) to reel in and pull toward the anchor, <strong>S / Down</strong> to extend rope, and <strong>E</strong> to release with momentum.</p>
+            </div>
+          </div>
+          <div class="howto-box">
+            <span class="howto-num red">03</span>
+            <div>
+              <h3>GRAB, PULL &amp; THROW ENEMIES</h3>
+              <p>Aim at an enemy and press <strong>Right Click</strong> to tether and pull them closer. Press <strong>Right Click</strong> again to launch them into walls, hazards, or other enemies! (Or whip close-range foes.)</p>
+            </div>
+          </div>
+          <div class="howto-box">
+            <span class="howto-num green">04</span>
+            <div>
+              <h3>ARENA HAZARDS &amp; OBSTACLES</h3>
+              <p>Ropes wrap around solid obstacles instead of passing through them. In <strong>Chaos Arena</strong>, dodge plasma beams and crushers &mdash; or throw enemies into them for massive damage!</p>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btn-howto-ok" class="btn btn-primary" type="button">READY TO FIGHT</button>
+        </div>
