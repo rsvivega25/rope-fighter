@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#00e5ff" stop-opacity="0.35"/>
+      <stop offset="65%" stop-color="#0088ff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#070a10" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ropeGrad" x1="18" y1="104" x2="104" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00e5ff"/>
+      <stop offset="50%" stop-color="#66f7ff"/>
+      <stop offset="100%" stop-color="#ffaa00"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="64" r="60" fill="url(#bgGlow)"/>
+  <circle cx="64" cy="64" r="48" stroke="#00e5ff" stroke-opacity="0.3" stroke-width="2" stroke-dasharray="8 6"/>
+  <path d="M24 102 C 42 74, 64 56, 98 28" stroke="url(#ropeGrad)" stroke-width="5" stroke-linecap="round"/>
+  <path d="M24 102 C 42 74, 64 56, 98 28" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="98" cy="28" r="10" fill="#0d1520" stroke="#ffaa00" stroke-width="3"/>
+  <circle cx="98" cy="28" r="4" fill="#ffaa00"/>
+  <path d="M30 88 L46 72 L52 80 L38 96 Z" fill="#00e5ff"/>
+  <circle cx="34" cy="70" r="8" fill="#e6f7ff" stroke="#00e5ff" stroke-width="2.5"/>
+</svg>
