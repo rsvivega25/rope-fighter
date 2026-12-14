@@ -2896,3 +2896,325 @@
           nearest.cx,
           nearest.cy,
           this.enemies,
+          this.solids,
+          this
+        );
+        if (result === 'whip') this._performWhipStrike(nearest.cx, nearest.cy);
+      } else {
+        this._performWhipStrike(this.player.cx + this.player.facing * 120, this.player.cy);
+      }
+    }
+
+    _performWhipStrike(aimX, aimY) {
+      const px = this.player.cx;
+      const py = this.player.cy - 6;
+      const dx = aimX - px;
+      const dy = aimY - py;
+      const len = Math.hypot(dx, dy) || 1;
+      const dirX = dx / len;
+      const dirY = dy / len;
+      const reach = 135;
+
+      this.player.facing = dirX >= 0 ? 1 : -1;
+      this.player.attackAnimTimer = 0.24;
+      this.rope.whipAnim = {
+        x1: px,
+        y1: py,
+        x2: px + dirX * reach,
+        y2: py + dirY * reach,
+        life: 0.16,
+        maxLife: 0.16,
+        color: '#00e5ff'
+      };
+      this.sound.ropeShoot();
+
+      let hitAny = false;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.dead) continue;
+        const dSeg = pointToSegmentDist(e.cx, e.cy, px, py, px + dirX * reach, py + dirY * reach);
+        const blocked = this.solids.some((solid) => {
+          const hit = segmentVsAABB(px, py, e.cx, e.cy, solid, -1);
+          return hit && hit.t < 0.98;
+        });
+        if (dSeg <= 46 && !blocked) {
+          hitAny = true;
+          e.takeDamage(20, dirX * 360, -210, this, '#00e5ff');
+          this.effects.spawnShockwave(e.cx, e.cy, '#00e5ff', 38);
+          this.addScore(50);
+        }
+      }
+      if (hitAny) {
+        this.sound.hitImpact(false);
+        this.addShake(4);
+        this.hitstopTimer = 0.035;
+      }
+    }
+
+    onEnemyKilled(enemy) {
+      this.combo += 1;
+      this.comboTimer = 3.8;
+      const mult = Math.min(4, this.combo);
+      const pts = enemy.spec.score * mult;
+      this.score += pts;
+      this.effects.spawnText(enemy.cx, enemy.y - 34, `+${pts} (${mult}x)`, '#00ff88', 1.2);
+      if (this.rope.grabbedEnemy === enemy) {
+        this.rope.release();
+      }
+    }
+
+    addScore(points) {
+      this.score += points;
+    }
+
+    addShake(intensity) {
+      if (!this.saveData.settings.shake) return;
+      this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+      this.shakeTimer = 0.18;
+    }
+
+    /* ==================== MAIN LOOP ==================== */
+    _loop(now) {
+      const rawDt = (now - this.lastFrameTime) / 1000;
+      this.lastFrameTime = now;
+      const dt = Math.min(rawDt, 0.033);
+
+      if (this.state === 'playing') {
+        this._updateGameplay(dt);
+      } else {
+        this.menuBgTime += dt;
+        this.effects.update(dt, 2200, 1100);
+      }
+
+      this._render();
+      requestAnimationFrame((t) => this._loop(t));
+    }
+
+    _updateGameplay(dt) {
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer -= dt;
+        return;
+      }
+
+      if (this.shakeTimer > 0) {
+        this.shakeTimer -= dt;
+        if (this.shakeTimer <= 0) this.shakeIntensity = 0;
+      }
+
+      if (this.comboTimer > 0) {
+        this.comboTimer -= dt;
+        if (this.comboTimer <= 0) this.combo = 0;
+      }
+
+      // Countdown Timer (paused during victory celebration)
+      if (!this.player.victoryMode) {
+        this.elapsedTime += dt;
+        this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+        if (this.timeRemaining <= 0) {
+          this._triggerGameOver('Time expired before all hostiles were defeated.');
+          return;
+        }
+      }
+
+      // Moving Platforms
+      for (let i = 0; i < this.movingPlatforms.length; i++) {
+        const mp = this.movingPlatforms[i];
+        mp.update(dt);
+        // Carry grounded player smoothly
+        if (
+          this.player.grounded &&
+          this.player.x + this.player.w > mp.x &&
+          this.player.x < mp.x + mp.w &&
+          Math.abs(this.player.y + this.player.h - mp.y) < 5
+        ) {
+          this.player.x += mp.dx;
+          this.player.y += mp.dy;
+        }
+        for (let j = 0; j < this.enemies.length; j++) {
+          const enemy = this.enemies[j];
+          if (
+            !enemy.dead &&
+            enemy.grounded &&
+            enemy.x + enemy.w > mp.x &&
+            enemy.x < mp.x + mp.w &&
+            Math.abs(enemy.y + enemy.h - mp.y) < 5
+          ) {
+            enemy.x += mp.dx;
+            enemy.y += mp.dy;
+          }
+        }
+      }
+
+      // Dynamic Hazards
+      for (let i = 0; i < this.hazards.length; i++) {
+        const hz = this.hazards[i];
+        hz.update(dt);
+        if (!this.player.victoryMode && hz.overlaps(this.player)) {
+          const pushDir = this.player.cx < hz.x + hz.w * 0.5 ? -1 : 1;
+          this.player.takeDamage(hz.damage, pushDir * 320, -340, this);
+        }
+      }
+
+      // Player & Rope Physics
+      this.player.update(dt, this.input, this.solids, this.level.jumpPads, this.rope, this);
+      this.rope.update(dt, this.player, this.solids, this.input, this);
+
+      // Keep player inside world bounds safety
+      if (this.player.y > this.level.worldH + 120) {
+        this.player.takeDamage(100, 0, 0, this);
+      }
+
+      // Update Enemies
+      let aliveCount = 0;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e.dead) {
+          e.update(dt, this.player, this.solids, this.hazards, this.enemies, this);
+          if (!e.dead) aliveCount++;
+        }
+      }
+
+      // Effects
+      this.effects.update(dt, this.level.worldW, this.level.worldH);
+
+      // Camera smooth follow with velocity look-ahead
+      const targetCamX = clamp(
+        this.player.cx + this.player.vx * 0.18 - this.viewW * 0.5,
+        0,
+        Math.max(0, this.level.worldW - this.viewW)
+      );
+      const targetCamY = clamp(
+        this.player.cy + this.player.vy * 0.08 - this.viewH * 0.54,
+        0,
+        Math.max(0, this.level.worldH - this.viewH)
+      );
+      this.cam.x = lerp(this.cam.x, targetCamX, clamp(dt * 7.5, 0, 1));
+      this.cam.y = lerp(this.cam.y, targetCamY, clamp(dt * 6.5, 0, 1));
+
+      // Check defeat
+      if (this.player.hp <= 0) {
+        this._triggerGameOver('Your fighter fell in combat.');
+        return;
+      }
+
+      // Check victory (celebrate briefly with Victory animation!)
+      if (aliveCount === 0 && !this.player.victoryMode) {
+        this.player.victoryMode = true;
+        this.rope.release();
+        this.victoryDelayTimer = 1.35;
+        this.effects.spawnShockwave(this.player.cx, this.player.cy, '#00ff88', 90);
+        this.effects.spawnSparks(this.player.cx, this.player.cy - 20, '#00ff88', 28, 380);
+        this.effects.spawnText(this.player.cx, this.player.y - 36, 'ARENA CLEARED!', '#00ff88', 1.35);
+        this.sound.victory();
+      }
+
+      if (this.player.victoryMode) {
+        this.victoryDelayTimer -= dt;
+        if (this.victoryDelayTimer <= 0) {
+          this._triggerVictory();
+          return;
+        }
+      }
+
+      this._syncHUD(aliveCount);
+    }
+
+    _syncHUD(aliveCount = null) {
+      if (!this.player) return;
+      const alive =
+        aliveCount !== null ? aliveCount : this.enemies.filter((e) => !e.dead).length;
+
+      const hpPct = (this.player.hp / this.player.maxHp) * 100;
+      this.dom.hudHpText.textContent = `${Math.ceil(this.player.hp)} / ${this.player.maxHp}`;
+      this.dom.hudHpTrack.setAttribute('aria-valuemax', String(this.player.maxHp));
+      this.dom.hudHpTrack.setAttribute('aria-valuenow', String(Math.ceil(this.player.hp)));
+      this.dom.hudHpFill.style.width = `${hpPct}%`;
+      this.dom.hudHpTrail.style.width = `${hpPct}%`;
+      this.dom.hudHpFill.classList.toggle('hp-low', hpPct <= 30);
+
+      this.dom.hudGrappleStatus.textContent = this.rope.statusText;
+      this.dom.hudGrappleStatus.className = `grapple-pill ${this.rope.statusClass}`;
+
+      if (this.combo > 1) {
+        this.dom.hudComboBadge.textContent = `x${Math.min(4, this.combo)} COMBO`;
+        this.dom.hudComboBadge.classList.remove('hidden');
+      } else {
+        this.dom.hudComboBadge.classList.add('hidden');
+      }
+
+      this.dom.hudScore.textContent = String(this.score).padStart(4, '0');
+      this.dom.hudTimer.textContent = formatTime(this.timeRemaining);
+      this.dom.hudTimerCell.classList.toggle('timer-warn', this.timeRemaining <= 35 && this.timeRemaining > 15);
+      this.dom.hudTimerCell.classList.toggle('timer-crit', this.timeRemaining <= 15);
+      this.dom.hudEnemies.textContent = String(alive);
+
+      // Update tutorial/objective banner based on player X position
+      for (let i = 0; i < this.level.tutorialSteps.length; i++) {
+        const step = this.level.tutorialSteps[i];
+        if (this.player.cx >= step.minX && this.player.cx <= step.maxX) {
+          if (this.dom.hudBannerText.textContent !== step.banner) {
+            this.dom.hudBannerText.textContent = step.banner;
+          }
+          break;
+        }
+      }
+    }
+
+    _triggerVictory() {
+      const timeBonus = Math.round(this.timeRemaining * 10);
+      const hpBonus = Math.round(this.player.hp * 5);
+      const finalScore = this.score + timeBonus + hpBonus;
+      const idx = this.currentLevelIndex;
+
+      if (idx + 1 > this.saveData.unlockedLevel && idx + 1 < LEVELS.length) {
+        this.saveData.unlockedLevel = idx + 1;
+      }
+      if (finalScore > this.saveData.bestScores[idx]) {
+        this.saveData.bestScores[idx] = finalScore;
+      }
+      if (this.saveData.bestTimes[idx] == null || this.elapsedTime < this.saveData.bestTimes[idx]) {
+        this.saveData.bestTimes[idx] = this.elapsedTime;
+      }
+      SaveManager.save(this.saveData);
+
+      this.dom.victoryHeading.textContent =
+        idx === 0 ? 'TRAINING ARENA CLEARED!' : 'CHAOS ARENA CONQUERED!';
+      this.dom.victorySubtext.textContent =
+        idx === 0
+          ? `Time Bonus +${timeBonus} | Health Bonus +${hpBonus} — Level 2: Chaos Arena Unlocked!`
+          : `All Arena Sectors Completed! Time Bonus +${timeBonus} | Health Bonus +${hpBonus}`;
+      this.dom.victoryScore.textContent = finalScore.toLocaleString();
+      this.dom.victoryTime.textContent = formatTime(this.elapsedTime);
+
+      const hasNext = idx < LEVELS.length - 1;
+      this.dom.btnVictoryNext.classList.toggle('hidden', !hasNext);
+      this.showScreen('victory');
+    }
+
+    _triggerGameOver(reason) {
+      this.rope.release();
+      this.sound.gameOver();
+      const alive = this.enemies.filter((e) => !e.dead).length;
+      this.dom.gameoverReason.textContent = reason;
+      this.dom.gameoverScore.textContent = this.score.toLocaleString();
+      this.dom.gameoverEnemies.textContent = String(alive);
+      this.showScreen('gameover');
+    }
+
+    /* ==================== RENDERING ==================== */
+    _render() {
+      const ctx = this.ctx;
+      const w = this.viewW;
+      const h = this.viewH;
+
+      ctx.clearRect(0, 0, w, h);
+
+      if (!this.level || this.state === 'menu' || this.state === 'levels') {
+        this._renderMenuBackground(ctx, w, h);
+        return;
+      }
+
+      // 1. Industrial Backdrop & Parallax Skyline
+      this._renderArenaBackdrop(ctx, w, h, this.level.theme);
+
+      // 2. World Space
