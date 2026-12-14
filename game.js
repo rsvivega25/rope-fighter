@@ -1930,3 +1930,325 @@
           game.effects.spawnText(this.cx, this.y - 26, 'WALL SLAM!', '#ffaa00', 1.15);
           game.sound.hitImpact(true);
           game.addShake(7);
+          game.addScore(100);
+          this.takeDamage(slamDmg, 0, -140, game, '#ffaa00');
+        }
+      }
+
+      // Hazard damage to enemies (great reward for throwing enemies into hazards!)
+      if (!this.dead && this.hazardCooldown <= 0) {
+        for (let i = 0; i < hazards.length; i++) {
+          const hz = hazards[i];
+          if (hz.overlaps(this)) {
+            this.hazardCooldown = 0.65;
+            const bonus = this.state === 'thrown' ? 58 : 26;
+            game.effects.spawnText(this.cx, this.y - 24, 'HAZARD HIT!', '#ff5500', 1.15);
+            game.addScore(150);
+            this.takeDamage(bonus, -Math.sign(this.vx || 1) * 200, -320, game, '#ff5500');
+            break;
+          }
+        }
+      }
+    }
+
+    _runAI(dt, player, solids, game) {
+      const dx = player.cx - this.cx;
+      const dy = player.cy - this.cy;
+      const d = Math.hypot(dx, dy);
+
+      if (d <= this.spec.detectRange) {
+        this.alerted = true;
+      }
+
+      if (!this.alerted) {
+        // Active patrol so enemies are never stationary
+        this.state = 'patrol';
+        this.patrolTimer -= dt;
+        if (this.patrolTimer <= 0) {
+          this.patrolDir *= -1;
+          this.patrolTimer = 1.6 + Math.random() * 1.4;
+        }
+        // Turn around if about to walk off ledge
+        if (this.grounded && !this._hasFloorAhead(this.patrolDir, solids)) {
+          this.patrolDir *= -1;
+        }
+        this.facing = this.patrolDir;
+        this.vx = lerp(this.vx, this.patrolDir * this.spec.speed * 0.52, clamp(dt * 8, 0, 1));
+        return;
+      }
+
+      // Attack windup state
+      if (this.state === 'windup') {
+        this.vx *= 0.8;
+        this.windupTimer -= dt;
+        if (this.windupTimer <= 0) {
+          this.state = 'chase';
+          this.attackTimer = this.spec.attackCooldown;
+          // Lunge slightly on strike
+          this.vx = this.facing * (this.type === 'fast' ? 260 : 120);
+          const blocked = solids.some((solid) => {
+            const hit = segmentVsAABB(this.cx, this.cy, player.cx, player.cy, solid, -1);
+            return hit && hit.t < 0.98;
+          });
+          if (
+            !blocked &&
+            Math.abs(player.cx - this.cx) <= this.spec.attackRange + 26 &&
+            Math.abs(player.cy - this.cy) <= 58
+          ) {
+            player.takeDamage(this.spec.damage, this.facing * 290, -220, game);
+          }
+          game.effects.spawnSparks(this.cx + this.facing * 24, this.cy - 6, this.spec.color, 6, 180);
+        }
+        return;
+      }
+
+      this.state = 'chase';
+      if (Math.abs(dx) > 10) {
+        this.facing = dx > 0 ? 1 : -1;
+      }
+
+      // Close enough to attack!
+      if (Math.abs(dx) <= this.spec.attackRange && Math.abs(dy) <= 46) {
+        if (this.attackTimer <= 0) {
+          this.state = 'windup';
+          this.windupTimer = this.spec.attackWindup;
+        } else {
+          this.vx *= 0.82;
+        }
+        return;
+      }
+
+      // Pursue player
+      const targetVx = this.facing * this.spec.speed;
+      this.vx = lerp(this.vx, targetVx, clamp(dt * 9, 0, 1));
+
+      // Smart jump over obstacles or up to higher platforms
+      if (this.grounded) {
+        const blockedAhead = this._hasWallAhead(this.facing, solids);
+        const noFloorAhead = !this._hasFloorAhead(this.facing, solids);
+        if (blockedAhead || (dy < -75 && Math.abs(dx) < 260) || (noFloorAhead && dy < 40)) {
+          this.vy = this.spec.jumpVel;
+          this.grounded = false;
+        }
+      }
+    }
+
+    _hasFloorAhead(dir, solids) {
+      const probeX = dir > 0 ? this.x + this.w + 8 : this.x - 8;
+      const probeY = this.y + this.h + 8;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (probeX >= s.x && probeX <= s.x + s.w && probeY >= s.y && probeY <= s.y + s.h + 18) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    _hasWallAhead(dir, solids) {
+      const probe = {
+        x: dir > 0 ? this.x + this.w : this.x - 16,
+        y: this.y + 8,
+        w: 16,
+        h: this.h - 14
+      };
+      for (let i = 0; i < solids.length; i++) {
+        if (rectsOverlap(probe, solids[i])) return true;
+      }
+      return false;
+    }
+
+    draw(ctx) {
+      if (this.dead) return;
+      const cx = this.cx;
+      const footY = this.y + this.h;
+      const isFlash = this.flashTimer > 0;
+      const stride = Math.abs(this.vx) > 25 && this.grounded ? Math.sin(this.animTime * 12) * 9 : 0;
+
+      ctx.save();
+      ctx.translate(cx, footY);
+
+      if (this.state === 'windup') {
+        ctx.rotate(-this.facing * 0.16);
+      } else if (this.state === 'thrown') {
+        ctx.rotate(this.animTime * 10);
+      }
+
+      // Legs
+      ctx.strokeStyle = '#241a24';
+      ctx.lineWidth = this.type === 'heavy' ? 10 : 6.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-4, -18);
+      ctx.lineTo(-5 - stride, 0);
+      ctx.moveTo(4, -18);
+      ctx.lineTo(5 + stride, 0);
+      ctx.stroke();
+
+      // Torso
+      const bodyW = this.w - 6;
+      const bodyH = this.h - 24;
+      ctx.fillStyle = isFlash ? '#ffffff' : '#1b1420';
+      ctx.strokeStyle = this.state === 'windup' ? '#ffffff' : this.spec.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-bodyW * 0.5, -this.h + 12, bodyW, bodyH, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Shoulder armor for Heavy
+      if (this.type === 'heavy') {
+        ctx.fillStyle = this.spec.color;
+        ctx.fillRect(-bodyW * 0.5 - 4, -this.h + 12, 8, 14);
+        ctx.fillRect(bodyW * 0.5 - 4, -this.h + 12, 8, 14);
+      }
+
+      // Head & glowing visor
+      const headY = -this.h + 6;
+      ctx.fillStyle = isFlash ? '#ffffff' : '#140f18';
+      ctx.strokeStyle = this.spec.accent;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, headY, this.type === 'heavy' ? 11 : 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = this.spec.color;
+      ctx.fillRect(this.facing > 0 ? 1 : -8, headY - 2, 7, 4);
+
+      // Attack telegraph glow
+      if (this.state === 'windup') {
+        ctx.fillStyle = 'rgba(255, 60, 80, 0.45)';
+        ctx.beginPath();
+        ctx.arc(this.facing * 18, -this.h * 0.55, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Floating Health Bar & Name
+      const barW = this.type === 'heavy' ? 54 : 40;
+      const barH = 5;
+      const bx = cx - barW * 0.5;
+      const by = this.y - 16;
+      const ratio = clamp(this.hp / this.maxHp, 0, 1);
+
+      ctx.save();
+      ctx.fillStyle = 'rgba(8, 12, 18, 0.85)';
+      ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+      ctx.fillStyle = ratio <= 0.25 ? '#ff3355' : ratio <= 0.5 ? '#ffaa00' : this.spec.color;
+      ctx.fillRect(bx, by, barW * ratio, barH);
+
+      if (this.alerted && this.state !== 'thrown') {
+        ctx.font = '700 9px "Segoe UI", sans-serif';
+        ctx.fillStyle = this.spec.accent;
+        ctx.textAlign = 'center';
+        ctx.fillText(this.spec.name, cx, by - 4);
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * 9. DYNAMIC HAZARDS & MOVING PLATFORMS
+   * ========================================================================== */
+  class DynamicHazard {
+    constructor(def) {
+      this.def = def;
+      this.time = def.phase || 0;
+      this.x = def.x;
+      this.y = def.y;
+      this.w = def.w || (def.r ? def.r * 2 : 40);
+      this.h = def.h || (def.r ? def.r * 2 : 40);
+      this.r = def.r || 0;
+      this.damage = def.damage || 20;
+    }
+
+    update(dt) {
+      if (this.def.kind === 'plasma_floor') {
+        this.time += dt * 4;
+        return;
+      }
+      this.time += dt * this.def.speed;
+      const offset = Math.sin(this.time) * this.def.range;
+      if (this.def.axis === 'x') {
+        this.x = this.def.x + offset;
+      } else {
+        this.y = this.def.y + offset;
+      }
+    }
+
+    overlaps(ent) {
+      if (this.def.kind === 'saw') {
+        const cx = this.x;
+        const cy = this.y;
+        const closestX = clamp(cx, ent.x, ent.x + ent.w);
+        const closestY = clamp(cy, ent.y, ent.y + ent.h);
+        return Math.hypot(cx - closestX, cy - closestY) < this.r - 3;
+      }
+      return rectsOverlap(this, ent);
+    }
+
+    draw(ctx) {
+      ctx.save();
+      if (this.def.kind === 'plasma_floor') {
+        const pulse = 0.65 + Math.sin(this.time) * 0.25;
+        const grad = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.h);
+        grad.addColorStop(0, `rgba(255, 60, 90, ${pulse})`);
+        grad.addColorStop(1, 'rgba(180, 0, 40, 0.95)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        ctx.strokeStyle = '#ff99aa';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let px = this.x; px < this.x + this.w; px += 22) {
+          ctx.moveTo(px, this.y + 4);
+          ctx.lineTo(px + 11, this.y + Math.sin(this.time + px) * 4 + 4);
+        }
+        ctx.stroke();
+      } else if (this.def.kind === 'saw') {
+        // Track rail
+        ctx.strokeStyle = 'rgba(255, 170, 0, 0.22)';
+        ctx.setLineDash([6, 6]);
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        if (this.def.axis === 'x') {
+          ctx.moveTo(this.def.x - this.def.range, this.def.y);
+          ctx.lineTo(this.def.x + this.def.range, this.def.y);
+        } else {
+          ctx.moveTo(this.def.x, this.def.y - this.def.range);
+          ctx.lineTo(this.def.x, this.def.y + this.def.range);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Spinning plasma saw
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.time * 4.5);
+        ctx.shadowColor = '#ff3355';
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = '#281018';
+        ctx.strokeStyle = '#ff3355';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        const teeth = 8;
+        for (let i = 0; i < teeth * 2; i++) {
+          const ang = (i / (teeth * 2)) * Math.PI * 2;
+          const rad = i % 2 === 0 ? this.r : this.r * 0.68;
+          const px = Math.cos(ang) * rad;
+          const py = Math.sin(ang) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffaa00';
+        ctx.beginPath();
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (this.def.kind === 'crusher') {
+        ctx.shadowColor = '#ff8800';
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = '#221810';
+        ctx.strokeStyle = '#ff8800';
+        ctx.lineWidth = 3;
