@@ -2574,3 +2574,325 @@
       };
       const end = (e) => {
         if (!el.classList.contains('active')) return;
+        e.preventDefault();
+        el.classList.remove('active');
+        handler(false);
+      };
+      el.addEventListener('pointerdown', start);
+      el.addEventListener('pointerup', end);
+      el.addEventListener('pointercancel', end);
+      el.addEventListener('lostpointercapture', end);
+    }
+
+    _onKeyDown(e) {
+      const code = e.code;
+      if (code === 'Tab') {
+        const dialog = document.querySelector('.screen--active[role="dialog"]');
+        if (dialog) {
+          const focusable = dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)');
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (e.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+            last.focus();
+            e.preventDefault();
+            return;
+          }
+          if (!e.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
+            first.focus();
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+      if (e.repeat && ['Escape', 'KeyM', 'KeyR'].includes(code)) return;
+      if (this.state === 'playing' && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(code)) {
+        e.preventDefault();
+      }
+      if (code === 'Escape') {
+        if (this.screens.howto.classList.contains('screen--active')) {
+          this.closeModal('howto');
+          return;
+        }
+        if (this.screens.settings.classList.contains('screen--active')) {
+          this.closeModal('settings');
+          return;
+        }
+        if (this.state === 'playing' || this.state === 'paused') {
+          this.togglePause();
+        }
+        return;
+      }
+
+      if (code === 'KeyM') {
+        this.toggleSound();
+        return;
+      }
+
+      if (this.state !== 'playing') return;
+
+      if (code === 'KeyA' || code === 'ArrowLeft') this.input.left = true;
+      if (code === 'KeyD' || code === 'ArrowRight') this.input.right = true;
+      if (code === 'KeyW' || code === 'ArrowUp') this.input.reelIn = true;
+      if (code === 'KeyS' || code === 'ArrowDown') this.input.extendOut = true;
+
+      if (code === 'Space') {
+        e.preventDefault();
+        this.player.triggerJump();
+      }
+      if (code === 'KeyE') {
+        this.rope.release(this.sound);
+      }
+      if (code === 'KeyR') {
+        this.startLevel(this.currentLevelIndex);
+      }
+    }
+
+    _onKeyUp(e) {
+      const code = e.code;
+      if (code === 'KeyA' || code === 'ArrowLeft') this.input.left = false;
+      if (code === 'KeyD' || code === 'ArrowRight') this.input.right = false;
+      if (code === 'KeyW' || code === 'ArrowUp') this.input.reelIn = false;
+      if (code === 'KeyS' || code === 'ArrowDown') this.input.extendOut = false;
+    }
+
+    _clearInputState() {
+      this.input.left = false;
+      this.input.right = false;
+      this.input.reelIn = false;
+      this.input.extendOut = false;
+      this.input.wheelDelta = 0;
+      this.touchControlsEl.querySelectorAll('.touch-btn.active').forEach((button) => {
+        button.classList.remove('active');
+      });
+    }
+
+    _resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.viewW = window.innerWidth;
+      this.viewH = window.innerHeight;
+      this.canvas.width = Math.floor(this.viewW * dpr);
+      this.canvas.height = Math.floor(this.viewH * dpr);
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (this.level) {
+        this.cam.x = clamp(this.cam.x, 0, Math.max(0, this.level.worldW - this.viewW));
+        this.cam.y = clamp(this.cam.y, 0, Math.max(0, this.level.worldH - this.viewH));
+      }
+    }
+
+    _applyTouchVisibility() {
+      const mode = this.saveData.settings.touch;
+      const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0 || window.innerWidth <= 820;
+      const show = mode === 'on' || (mode === 'auto' && isTouch);
+      this.touchControlsEl.classList.toggle('hidden', !show);
+    }
+
+    toggleSound() {
+      this.sound.unlock();
+      this.saveData.settings.sound = !this.saveData.settings.sound;
+      this.sound.setConfig(this.saveData.settings.sound, this.saveData.settings.volume);
+      SaveManager.save(this.saveData);
+      this._refreshUI();
+    }
+
+    openModal(name) {
+      this.modalReturnFocus = document.activeElement;
+      this.screens[name].classList.add('screen--active');
+      const firstFocusable = this.screens[name].querySelector('button:not(:disabled)');
+      if (firstFocusable) firstFocusable.focus();
+    }
+
+    closeModal(name) {
+      this.screens[name].classList.remove('screen--active');
+      if (this.modalReturnFocus && this.modalReturnFocus.isConnected) {
+        this.modalReturnFocus.focus();
+      }
+      this.modalReturnFocus = null;
+    }
+
+    showScreen(target) {
+      Object.values(this.screens).forEach((s) => s.classList.remove('screen--active'));
+      this.hudLayer.classList.remove('hud--active');
+
+      if (target === 'playing') {
+        this.state = 'playing';
+        this.hudLayer.classList.add('hud--active');
+      } else {
+        this.state = target;
+        if (this.screens[target]) {
+          this.screens[target].classList.add('screen--active');
+        }
+      }
+      this._refreshUI();
+    }
+
+    togglePause() {
+      if (this.state === 'playing') {
+        this._clearInputState();
+        this.state = 'paused';
+        this.screens.pause.classList.add('screen--active');
+      } else if (this.state === 'paused') {
+        this.state = 'playing';
+        this.screens.pause.classList.remove('screen--active');
+      }
+    }
+
+    _refreshUI() {
+      const s = this.saveData.settings;
+      this.dom.menuSoundButton.setAttribute('aria-pressed', String(s.sound));
+      this.dom.hudSoundButton.setAttribute('aria-pressed', String(s.sound));
+      this.dom.menuSoundDot.classList.toggle('sound-dot--off', !s.sound);
+      this.dom.menuSoundLabel.textContent = s.sound ? 'SOUND: ON' : 'SOUND: OFF';
+      this.dom.hudSoundIcon.textContent = s.sound ? 'SND' : 'MUTE';
+      this.dom.settingSound.checked = s.sound;
+      this.dom.settingVolume.value = Math.round(s.volume * 100);
+      this.dom.settingShake.checked = s.shake;
+      this.dom.settingTouch.value = s.touch;
+
+      const unlocked = this.saveData.unlockedLevel >= 1;
+      this.dom.levelCard2.classList.toggle('level-card--locked', !unlocked);
+      this.dom.l2LockNote.classList.toggle('hidden', unlocked);
+      this.dom.btnStartL2.disabled = !unlocked;
+      this.dom.btnStartL2.textContent = unlocked ? 'DEPLOY' : 'LOCKED';
+
+      this.dom.l1BestScore.textContent = `BEST SCORE: ${this.saveData.bestScores[0] || '--'}`;
+      this.dom.l1BestTime.textContent =
+        this.saveData.bestTimes[0] != null ? `BEST TIME: ${formatTime(this.saveData.bestTimes[0])}` : 'BEST TIME: --';
+      this.dom.l2BestScore.textContent = `BEST SCORE: ${this.saveData.bestScores[1] || '--'}`;
+      this.dom.l2BestTime.textContent =
+        this.saveData.bestTimes[1] != null ? `BEST TIME: ${formatTime(this.saveData.bestTimes[1])}` : 'BEST TIME: --';
+    }
+
+    /* ==================== LEVEL INITIALIZATION ==================== */
+    startLevel(index) {
+      const def = LEVELS[index] || LEVELS[0];
+      this.currentLevelIndex = def.id;
+      this.level = def;
+
+      this.movingPlatforms = def.movingPlatforms.map((m) => new MovingPlatform(m));
+      this.solids = [...def.platforms, ...this.movingPlatforms];
+      this.hazards = def.hazards.map((h) => new DynamicHazard(h));
+      this.enemies = def.enemies.map((e) => new Enemy(e.type, e.x, e.y));
+
+      this.player = new Player(def.spawn.x, def.spawn.y);
+      this.rope.reset();
+      this.effects.clearCombat();
+      this.effects.initAmbient(def.worldW, def.worldH);
+
+      this.score = 0;
+      this.combo = 0;
+      this.comboTimer = 0;
+      this.timeRemaining = def.timeLimit;
+      this.elapsedTime = 0;
+      this.hitstopTimer = 0;
+      this.shakeTimer = 0;
+      this.victoryDelayTimer = 0;
+
+      // Reset held keys so restart is completely clean
+      this.input.left = false;
+      this.input.right = false;
+      this.input.reelIn = false;
+      this.input.extendOut = false;
+      this.input.wheelDelta = 0;
+
+      this.cam.x = clamp(this.player.cx - this.viewW * 0.5, 0, Math.max(0, def.worldW - this.viewW));
+      this.cam.y = clamp(this.player.cy - this.viewH * 0.55, 0, Math.max(0, def.worldH - this.viewH));
+
+      this.dom.hudLevelCode.textContent = def.code;
+      this.dom.hudLevelName.textContent = def.name;
+      this.dom.hudHpTrail.style.width = '100%';
+
+      this.showScreen('playing');
+      this._syncHUD();
+    }
+
+    /* ==================== COMBAT & GRAPPLE ACTIONS ==================== */
+    _getWorldAim() {
+      return {
+        x: this.input.mouseX + this.cam.x,
+        y: this.input.mouseY + this.cam.y
+      };
+    }
+
+    _handleGrappleAction() {
+      if (this.rope.mode === 'attached') {
+        // Re-grapple cleanly or release if clicking right on active pivot
+        const aim = this._getWorldAim();
+        const activePivot = this.rope.pivots[this.rope.pivots.length - 1];
+        if (activePivot && dist(aim.x, aim.y, activePivot.x, activePivot.y) < 35) {
+          this.rope.release(this.sound);
+          return;
+        }
+        this.rope.release();
+      }
+      if (this.rope.mode === 'grabbed_enemy') {
+        this.rope.release();
+      }
+      const aim = this._getWorldAim();
+      this.rope.shootAnchor(this.player, aim.x, aim.y, this.level.anchors, this.solids, this.effects, this.sound);
+    }
+
+    _handleAttackAction() {
+      const aim = this._getWorldAim();
+      const result = this.rope.grabOrAttackEnemy(this.player, aim.x, aim.y, this.enemies, this.solids, this);
+      if (result === 'whip') {
+        this._performWhipStrike(aim.x, aim.y);
+      }
+    }
+
+    _handleTouchGrapple() {
+      if (this.rope.mode === 'attached') {
+        this.rope.release(this.sound);
+        return;
+      }
+      // Smart-select best forward/overhead anchor
+      let best = null;
+      let bestScore = Infinity;
+      for (let i = 0; i < this.level.anchors.length; i++) {
+        const a = this.level.anchors[i];
+        const d = dist(this.player.cx, this.player.cy, a.x, a.y);
+        if (d > MAX_ROPE_LENGTH || d < 45) continue;
+        const forwardBias = Math.sign(a.x - this.player.cx) === this.player.facing ? -120 : 60;
+        const score = d + forwardBias + (a.y < this.player.cy ? -80 : 120);
+        if (score < bestScore) {
+          bestScore = score;
+          best = a;
+        }
+      }
+      if (best) {
+        this.rope.shootAnchor(this.player, best.x, best.y, this.level.anchors, this.solids, this.effects, this.sound);
+      } else {
+        this.rope.blockedTimer = 0.7;
+        this.rope.setStatus('NO ANCHOR', 'status-blocked');
+        this.sound.ropeBlocked();
+      }
+    }
+
+    _handleTouchAttack() {
+      if (this.rope.mode === 'grabbed_enemy' && this.rope.grabbedEnemy) {
+        const tx = this.player.cx + this.player.facing * 280;
+        const ty = this.player.cy - 60;
+        this.rope.throwGrabbedEnemy(this.player, tx, ty, this);
+        return;
+      }
+      // Smart-target nearest visible enemy
+      let nearest = null;
+      let minD = ENEMY_HOOK_RANGE;
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.dead) continue;
+        const d = dist(this.player.cx, this.player.cy, e.cx, e.cy);
+        const blocked = this.solids.some((solid) => {
+          const hit = segmentVsAABB(this.player.cx, this.player.cy - 6, e.cx, e.cy, solid, -2);
+          return hit && hit.t < 0.95;
+        });
+        if (d < minD && !blocked) {
+          minD = d;
+          nearest = e;
+        }
+      }
+      if (nearest) {
+        const result = this.rope.grabOrAttackEnemy(
+          this.player,
+          nearest.cx,
+          nearest.cy,
+          this.enemies,
