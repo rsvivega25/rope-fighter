@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ROPE FIGHTER — 2D Grappling Action Game</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Full-screen Interactive 2D Canvas -->
+    <canvas id="game-canvas" aria-label="Rope Fighter Game Canvas"></canvas>
+
+    <!-- Atmospheric Vignette & Scanline Overlay -->
+    <div class="vignette-overlay" aria-hidden="true"></div>
+
+    <!-- ==================== MAIN MENU SCREEN ==================== -->
+    <section id="screen-menu" class="screen screen--active" aria-label="Main Menu">
+      <div class="menu-card panel-glass">
+        <div class="menu-brand">
+          <img src="assets/logo.svg" alt="Rope Fighter Emblem" class="brand-logo" />
+          <p class="eyebrow">INDUSTRIAL GRAPPLING ARENA</p>
+          <h1 class="game-title" data-text="ROPE FIGHTER">ROPE FIGHTER</h1>
+          <p class="game-subtitle">
+            Swing across steel catwalks, tether enemies mid-air, and smash them through the arena.
+          </p>
+        </div>
+
+        <div class="menu-actions">
+          <button id="btn-play" class="btn btn-primary btn-lg" type="button">
+            <span class="btn-sheen"></span>
+            PLAY GAME
+          </button>
+          <div class="menu-row">
+            <button id="btn-howto" class="btn btn-secondary" type="button">HOW TO PLAY</button>
+            <button id="btn-settings" class="btn btn-secondary" type="button">SETTINGS</button>
+          </div>
+          <button id="btn-menu-sound" class="btn btn-ghost sound-toggle-btn" type="button" aria-pressed="true">
+            <span class="sound-dot" id="menu-sound-dot"></span>
+            <span id="menu-sound-label">SOUND: ON</span>
+          </button>
+        </div>
+
+        <div class="menu-controls-strip">
+          <span><kbd>A</kbd><kbd>D</kbd> Move</span>
+          <span><kbd>SPACE</kbd> Jump</span>
+          <span><kbd>LMB</kbd> Grapple</span>
+          <span><kbd>RMB</kbd> Grab / Throw</span>
+          <span><kbd>E</kbd> Release</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== LEVEL SELECTION SCREEN ==================== -->
+    <section id="screen-levels" class="screen" aria-label="Level Selection">
+      <div class="levels-wrapper panel-glass">
+        <header class="panel-header">
+          <button id="btn-levels-back" class="btn btn-ghost btn-sm" type="button">&larr; BACK</button>
+          <div class="panel-header-center">
+            <p class="eyebrow">SELECT SECTOR</p>
+            <h2 class="panel-title">ARENA DEPLOYMENT</h2>
+          </div>
+          <div class="header-spacer"></div>
+        </header>
+
+        <div id="levels-grid" class="levels-grid">
+          <!-- Level 1 Card -->
+          <article class="level-card" data-level="0">
+            <div class="level-card-top">
+              <span class="level-badge">LEVEL 01</span>
+              <span class="difficulty-pill diff-medium">MEDIUM</span>
+            </div>
+            <h3 class="level-card-title">TRAINING ARENA</h3>
+            <p class="level-card-desc">
+              Two-step rooftop proving ground. Master pendulum rope traversal over industrial gaps, then grab and throw Enforcers.
+            </p>
+            <div class="level-card-meta">
+              <span id="l1-best-score">BEST SCORE: --</span>
+              <span id="l1-best-time">BEST TIME: --</span>
+            </div>
+            <button id="btn-start-level-1" class="btn btn-primary btn-block" type="button">DEPLOY</button>
+          </article>
+
+          <!-- Level 2 Card -->
+          <article id="level-card-2" class="level-card level-card--locked" data-level="1">
+            <div class="level-card-top">
+              <span class="level-badge">LEVEL 02</span>
+              <span class="difficulty-pill diff-hard">HARD</span>
+            </div>
+            <h3 class="level-card-title">CHAOS ARENA</h3>
+            <p class="level-card-desc">
+              Multi-tier underground foundry with moving plasma sweepers, crushers, Striders, and armored Juggernauts.
+            </p>
+            <div class="level-card-meta">
+              <span id="l2-best-score">BEST SCORE: --</span>
+              <span id="l2-best-time">BEST TIME: --</span>
+            </div>
+            <div id="l2-lock-note" class="lock-banner">LOCKED &mdash; COMPLETE LEVEL 01 TO UNLOCK</div>
+            <button id="btn-start-level-2" class="btn btn-primary btn-block" type="button" disabled>LOCKED</button>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== GAMEPLAY HUD ==================== -->
+    <section id="screen-hud" class="hud-layer" aria-label="Gameplay HUD">
+      <header class="hud-top">
+        <!-- Left: Player HP & Level -->
+        <div class="hud-block hud-player-block">
+          <div class="hud-level-row">
+            <span id="hud-level-code" class="hud-tag">LVL 01</span>
+            <span id="hud-level-name" class="hud-level-title">TRAINING ARENA</span>
+          </div>
+          <div class="hp-bar-wrap">
