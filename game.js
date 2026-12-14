@@ -1608,3 +1608,325 @@
         ctx.lineTo(this.scarfPoints[i].x, this.scarfPoints[i].y);
       }
       ctx.stroke();
+      ctx.restore();
+
+      // Body tilt based on state
+      let tilt = 0;
+      let bobY = 0;
+      if (this.animState === 'idle') {
+        bobY = Math.sin(this.animTime * 3.5) * 1.8;
+      } else if (this.animState === 'running') {
+        tilt = this.facing * 0.16;
+        bobY = Math.abs(Math.sin(this.animTime * 14)) * -3;
+      } else if (this.animState === 'jumping') {
+        tilt = clamp(this.vx / 1200, -0.25, 0.25);
+      } else if (this.animState === 'grappling') {
+        tilt = clamp(this.vx / 900, -0.38, 0.38);
+      } else if (this.animState === 'attacking') {
+        tilt = this.facing * 0.28;
+      } else if (this.animState === 'damage') {
+        tilt = -this.facing * 0.32;
+      }
+
+      ctx.translate(cx, footY + bobY);
+      ctx.rotate(tilt);
+
+      // Leg poses
+      const stride = this.animState === 'running' ? Math.sin(this.animTime * 14) * 11 : 0;
+      const tuck = this.animState === 'jumping' || this.animState === 'grappling' ? 6 : 0;
+
+      ctx.lineCap = 'round';
+      // Back leg
+      ctx.strokeStyle = '#1d3247';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-3, -20);
+      ctx.lineTo(-4 - stride, -tuck);
+      ctx.stroke();
+
+      // Front leg
+      ctx.strokeStyle = '#2d4b69';
+      ctx.beginPath();
+      ctx.moveTo(3, -20);
+      ctx.lineTo(5 + stride, -tuck);
+      ctx.stroke();
+
+      // Torso armor
+      ctx.fillStyle = this.animState === 'damage' ? '#ff5577' : '#132133';
+      ctx.strokeStyle = '#00e5ff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(-11, -39, 22, 22, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Chest core
+      ctx.fillStyle = this.animState === 'victory' ? '#00ff88' : '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(this.facing * 2, -29, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Head & glowing cyber visor
+      ctx.fillStyle = '#0e1726';
+      ctx.strokeStyle = '#6feaff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -47, 9.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = this.animState === 'damage' ? '#ff3355' : '#00e5ff';
+      ctx.fillRect(this.facing > 0 ? 1 : -8, -50, 7, 4);
+
+      // Lead arm (grappling / attacking / victory / running)
+      ctx.strokeStyle = '#4adfff';
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(this.facing * 4, -34);
+
+      if (this.animState === 'victory') {
+        ctx.lineTo(this.facing * 12, -56);
+      } else if (this.animState === 'attacking') {
+        ctx.lineTo(this.facing * 26, -32);
+      } else if (this.animState === 'grappling' && rope.mode !== 'idle') {
+        const target =
+          rope.mode === 'shooting'
+            ? { x: rope.tipX, y: rope.tipY }
+            : rope.mode === 'grabbed_enemy' && rope.grabbedEnemy
+            ? { x: rope.grabbedEnemy.cx, y: rope.grabbedEnemy.cy }
+            : rope.pivots[0] || { x: cx + this.facing * 20, y: this.y };
+        const ang = Math.atan2(target.y - (this.y + 20), target.x - cx) - tilt;
+        ctx.lineTo(Math.cos(ang) * 20, -34 + Math.sin(ang) * 20);
+      } else {
+        ctx.lineTo(this.facing * 11 - stride * 0.6, -22);
+      }
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * 8. ENEMY SYSTEM (BASIC, FAST, HEAVY FIGHTERS)
+   * ========================================================================== */
+  const ENEMY_SPECS = {
+    basic: {
+      name: 'ENFORCER',
+      w: 34,
+      h: 52,
+      hp: 60,
+      speed: 175,
+      jumpVel: -610,
+      detectRange: 620,
+      attackRange: 48,
+      damage: 12,
+      attackWindup: 0.34,
+      attackCooldown: 1.05,
+      score: 150,
+      color: '#ff5252',
+      accent: '#ff9e80'
+    },
+    fast: {
+      name: 'STRIDER',
+      w: 30,
+      h: 46,
+      hp: 45,
+      speed: 285,
+      jumpVel: -680,
+      detectRange: 760,
+      attackRange: 58,
+      damage: 10,
+      attackWindup: 0.22,
+      attackCooldown: 0.72,
+      score: 220,
+      color: '#d54dff',
+      accent: '#f0b3ff'
+    },
+    heavy: {
+      name: 'JUGGERNAUT',
+      w: 48,
+      h: 66,
+      hp: 135,
+      speed: 112,
+      jumpVel: -520,
+      detectRange: 580,
+      attackRange: 66,
+      damage: 22,
+      attackWindup: 0.52,
+      attackCooldown: 1.45,
+      score: 350,
+      color: '#ff8800',
+      accent: '#ffd180'
+    }
+  };
+
+  class Enemy {
+    constructor(type, x, y) {
+      const spec = ENEMY_SPECS[type] || ENEMY_SPECS.basic;
+      this.type = type;
+      this.spec = spec;
+      this.x = x;
+      this.y = y;
+      this.w = spec.w;
+      this.h = spec.h;
+      this.vx = 0;
+      this.vy = 0;
+      this.hp = spec.hp;
+      this.maxHp = spec.hp;
+      this.facing = -1;
+      this.grounded = false;
+      this.dead = false;
+      this.grabbed = false;
+      this.state = 'patrol'; // 'patrol' | 'chase' | 'windup' | 'stunned' | 'grabbed' | 'thrown'
+      this.patrolDir = Math.random() < 0.5 ? -1 : 1;
+      this.patrolTimer = 1.5 + Math.random() * 1.5;
+      this.alerted = false;
+      this.attackTimer = 0;
+      this.windupTimer = 0;
+      this.stunTimer = 0;
+      this.thrownTimer = 0;
+      this.flashTimer = 0;
+      this.animTime = Math.random() * 10;
+      this.hazardCooldown = 0;
+    }
+
+    get cx() {
+      return this.x + this.w * 0.5;
+    }
+
+    get cy() {
+      return this.y + this.h * 0.5;
+    }
+
+    takeDamage(amount, knockX, knockY, game, color = '#ffaa00') {
+      if (this.dead) return;
+      this.hp = Math.max(0, this.hp - amount);
+      this.flashTimer = 0.22;
+      if (this.type === 'heavy') {
+        knockX *= 0.55;
+        knockY *= 0.65;
+      }
+      if (!this.grabbed) {
+        this.vx += knockX;
+        this.vy += knockY;
+      }
+      if (this.state !== 'thrown' && !this.grabbed) {
+        this.stunTimer = Math.max(this.stunTimer, 0.24);
+      }
+
+      game.effects.spawnSparks(this.cx, this.cy, color, 12, 300);
+      game.effects.spawnText(this.cx, this.y - 10, `-${amount}`, color, 1.0);
+
+      if (this.hp <= 0) {
+        this.die(game);
+      }
+    }
+
+    die(game) {
+      if (this.dead) return;
+      this.dead = true;
+      game.onEnemyKilled(this);
+      game.effects.spawnShockwave(this.cx, this.cy, this.spec.color, 58);
+      game.effects.spawnSparks(this.cx, this.cy, this.spec.accent, 24, 420);
+      game.sound.hitImpact(true);
+      game.addShake(6);
+    }
+
+    update(dt, player, solids, hazards, enemies, game) {
+      if (this.dead) return;
+      this.animTime += dt;
+      if (this.flashTimer > 0) this.flashTimer -= dt;
+      if (this.attackTimer > 0) this.attackTimer -= dt;
+      if (this.hazardCooldown > 0) this.hazardCooldown -= dt;
+
+      // Apply gravity (reduced when held by rope tether)
+      const gravScale = this.grabbed ? 0.15 : 1;
+      this.vy = Math.min(MAX_FALL_SPEED, this.vy + GRAVITY * gravScale * dt);
+
+      // Thrown projectile behavior
+      if (this.state === 'thrown') {
+        this.thrownTimer -= dt;
+        if (Math.random() < 0.7) {
+          game.effects.spawnSparks(this.cx, this.cy, '#00e5ff', 1, 80);
+        }
+        // Check collision against other enemies
+        for (let i = 0; i < enemies.length; i++) {
+          const other = enemies[i];
+          if (other === this || other.dead) continue;
+          if (rectsOverlap(this, other)) {
+            const impactSpeed = Math.hypot(this.vx, this.vy);
+            if (impactSpeed > 260) {
+              other.takeDamage(32, Math.sign(this.vx || 1) * 320, -240, game, '#00e5ff');
+              this.takeDamage(22, -this.vx * 0.4, -180, game, '#ffaa00');
+              game.effects.spawnShockwave(other.cx, other.cy, '#00e5ff', 62);
+              game.effects.spawnText(other.cx, other.y - 26, 'COLLISION SMASH!', '#00e5ff', 1.15);
+              game.sound.hitImpact(true);
+              game.addShake(8);
+              game.addScore(120);
+              this.state = 'stunned';
+              this.stunTimer = 0.45;
+              break;
+            }
+          }
+        }
+        if (this.thrownTimer <= 0) {
+          this.state = 'chase';
+        }
+      } else if (!this.grabbed) {
+        if (this.stunTimer > 0) {
+          this.stunTimer -= dt;
+          this.vx *= 0.9;
+          this.state = 'stunned';
+        } else {
+          this._runAI(dt, player, solids, game);
+        }
+      }
+
+      // Move & detect wall/floor slams
+      const prevVx = this.vx;
+      const prevVy = this.vy;
+
+      this.x += this.vx * dt;
+      let hitWall = false;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (rectsOverlap(this, s)) {
+          if (this.vx > 0) this.x = s.x - this.w;
+          else if (this.vx < 0) this.x = s.x + s.w;
+          hitWall = true;
+          this.vx = 0;
+        }
+      }
+
+      this.y += this.vy * dt;
+      this.grounded = false;
+      let hitFloor = false;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (rectsOverlap(this, s)) {
+          if (this.vy > 0) {
+            this.y = s.y - this.h;
+            this.vy = 0;
+            this.grounded = true;
+            hitFloor = true;
+          } else if (this.vy < 0) {
+            this.y = s.y + s.h;
+            this.vy = 0;
+            hitFloor = true;
+          }
+        }
+      }
+
+      // Wall / Floor SLAM when thrown!
+      if (this.state === 'thrown' && (hitWall || hitFloor)) {
+        const speed = Math.hypot(prevVx, prevVy);
+        if (speed > 380) {
+          const slamDmg = this.type === 'heavy' ? 36 : 32;
+          this.state = 'stunned';
+          this.stunTimer = 0.55;
+          this.vx = -prevVx * 0.25;
+          this.vy = -180;
+          game.effects.spawnShockwave(this.cx, this.cy, '#ffaa00', 56);
+          game.effects.spawnText(this.cx, this.y - 26, 'WALL SLAM!', '#ffaa00', 1.15);
+          game.sound.hitImpact(true);
+          game.addShake(7);
