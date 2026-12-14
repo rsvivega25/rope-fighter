@@ -3218,3 +3218,325 @@
       this._renderArenaBackdrop(ctx, w, h, this.level.theme);
 
       // 2. World Space
+      ctx.save();
+      let sx = 0;
+      let sy = 0;
+      if (this.shakeTimer > 0) {
+        sx = (Math.random() - 0.5) * this.shakeIntensity * 2;
+        sy = (Math.random() - 0.5) * this.shakeIntensity * 2;
+      }
+      ctx.translate(-this.cam.x + sx, -this.cam.y + sy);
+
+      // Ambient rain/embers
+      this.effects.drawAmbient(ctx, this.cam.x, this.cam.y, w, h);
+
+      // In-world Tutorial Signs
+      this._renderWorldSigns(ctx);
+
+      // Platforms & Static Obstacles
+      this._renderSolids(ctx);
+
+      // Jump Pads
+      this._renderJumpPads(ctx);
+
+      // Hazards
+      for (let i = 0; i < this.hazards.length; i++) {
+        this.hazards[i].draw(ctx);
+      }
+
+      // Anchors
+      this._renderAnchors(ctx);
+
+      // Rope (behind/connected to player)
+      this.rope.draw(ctx, this.player);
+
+      // Enemies
+      for (let i = 0; i < this.enemies.length; i++) {
+        this.enemies[i].draw(ctx);
+      }
+
+      // Player
+      this.player.draw(ctx, this.rope);
+
+      // Particles & Shockwaves
+      this.effects.draw(ctx);
+
+      // Aim Reticle & Lock-on indicator
+      if (this.state === 'playing') {
+        this._renderAimReticle(ctx);
+      }
+
+      ctx.restore();
+    }
+
+    _renderMenuBackground(ctx, w, h) {
+      this._renderArenaBackdrop(ctx, w, h, 'rooftop', this.menuBgTime * 22);
+      this.effects.drawAmbient(ctx, 0, 0, w, h);
+
+      // Animated silhouetted grappling hook arc on menu background
+      const ax = w * 0.5;
+      const ay = h * 0.14;
+      const ang = Math.sin(this.menuBgTime * 1.45) * 0.72;
+      const len = Math.min(h * 0.42, 310);
+      const px = ax + Math.sin(ang) * len;
+      const py = ay + Math.cos(ang) * len;
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.shadowColor = '#00e5ff';
+      ctx.shadowBlur = 16;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(px, py);
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffaa00';
+      ctx.beginPath();
+      ctx.arc(ax, ay, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#00e5ff';
+      ctx.beginPath();
+      ctx.arc(px, py, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _renderArenaBackdrop(ctx, w, h, theme = 'rooftop', customShift = null) {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      if (theme === 'foundry') {
+        grad.addColorStop(0, '#0a070d');
+        grad.addColorStop(0.55, '#170f1c');
+        grad.addColorStop(1, '#090b10');
+      } else {
+        grad.addColorStop(0, '#050912');
+        grad.addColorStop(0.55, '#0d1726');
+        grad.addColorStop(1, '#060a10');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const shift = customShift !== null ? customShift : this.cam.x;
+
+      // Distant industrial skyline / subterranean towers
+      ctx.save();
+      for (let i = 0; i < 16; i++) {
+        const bw = 90 + ((i * 53) % 80);
+        const bh = 180 + ((i * 97) % 280);
+        const bx = ((i * 190 - shift * 0.18) % (w + 380)) - 140;
+        const by = h - bh;
+
+        ctx.fillStyle = theme === 'foundry' ? '#130c18' : '#0a121f';
+        ctx.fillRect(bx, by, bw, bh);
+
+        // Flickering industrial windows / vents
+        ctx.fillStyle =
+          theme === 'foundry'
+            ? 'rgba(255, 110, 40, 0.22)'
+            : i % 2 === 0
+            ? 'rgba(0, 229, 255, 0.16)'
+            : 'rgba(255, 170, 0, 0.14)';
+        for (let wy = by + 24; wy < h - 40; wy += 36) {
+          for (let wx = bx + 14; wx < bx + bw - 20; wx += 24) {
+            if (((wx + wy + i) % 5) !== 0) {
+              ctx.fillRect(wx, wy, 9, 14);
+            }
+          }
+        }
+      }
+
+      // Midground steel girders
+      ctx.strokeStyle = theme === 'foundry' ? 'rgba(255, 100, 40, 0.08)' : 'rgba(0, 229, 255, 0.07)';
+      ctx.lineWidth = 4;
+      for (let gx = -((shift * 0.38) % 280); gx < w + 280; gx += 280) {
+        ctx.beginPath();
+        ctx.moveTo(gx, 0);
+        ctx.lineTo(gx, h);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _renderWorldSigns(ctx) {
+      const signs = this.level.worldSigns || [];
+      ctx.save();
+      for (let i = 0; i < signs.length; i++) {
+        const s = signs[i];
+        ctx.fillStyle = 'rgba(8, 15, 25, 0.8)';
+        ctx.strokeStyle = 'rgba(0, 229, 255, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(s.x - 180, s.y - 28, 360, 54, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'center';
+        ctx.font = '800 13px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#00e5ff';
+        ctx.fillText(s.title, s.x, s.y - 6);
+
+        ctx.font = '600 11px "Segoe UI", sans-serif';
+        ctx.fillStyle = '#cfe5f7';
+        ctx.fillText(s.sub, s.x, s.y + 14);
+      }
+      ctx.restore();
+    }
+
+    _renderSolids(ctx) {
+      ctx.save();
+      for (let i = 0; i < this.solids.length; i++) {
+        const s = this.solids[i];
+        if (s.kind === 'wall' || s.kind === 'ceiling') {
+          ctx.fillStyle = '#0e1520';
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(s.x, s.y, s.w, s.h);
+        } else if (s.kind === 'catwalk') {
+          ctx.fillStyle = '#182436';
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.fillStyle = '#00e5ff';
+          ctx.fillRect(s.x, s.y, s.w, 3);
+          ctx.strokeStyle = '#334d6e';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(s.x, s.y, s.w, s.h);
+        } else if (s.kind === 'obstacle') {
+          ctx.fillStyle = '#1c2636';
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.strokeStyle = '#ffaa00';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(s.x, s.y, s.w, s.h);
+          // Caution stripe
+          ctx.fillStyle = 'rgba(255, 170, 0, 0.28)';
+          ctx.fillRect(s.x + 4, s.y + 6, s.w - 8, 8);
+        } else if (s.kind === 'safety') {
+          ctx.fillStyle = '#10221c';
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.fillStyle = '#00ff88';
+          ctx.fillRect(s.x, s.y, s.w, 3);
+        } else {
+          // Main industrial deck
+          ctx.fillStyle = '#121b28';
+          ctx.fillRect(s.x, s.y, s.w, s.h);
+          ctx.fillStyle = '#253952';
+          ctx.fillRect(s.x, s.y, s.w, 7);
+          ctx.fillStyle = 'rgba(0, 229, 255, 0.65)';
+          ctx.fillRect(s.x, s.y, s.w, 2);
+        }
+      }
+      ctx.restore();
+    }
+
+    _renderJumpPads(ctx) {
+      const pads = this.level.jumpPads || [];
+      ctx.save();
+      for (let i = 0; i < pads.length; i++) {
+        const p = pads[i];
+        ctx.shadowColor = '#00ff88';
+        ctx.shadowBlur = 14;
+        ctx.fillStyle = '#00ff88';
+        ctx.fillRect(p.x, p.y, p.w, p.h);
+        ctx.font = '800 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('RECOVERY PAD', p.x + p.w * 0.5, p.y - 8);
+      }
+      ctx.restore();
+    }
+
+    _renderAnchors(ctx) {
+      const anchors = this.level.anchors;
+      const aim = this._getWorldAim();
+      const lockedAnchor =
+        this.state === 'playing'
+          ? this.rope.findTargetAnchor(this.player, aim.x, aim.y, anchors, this.solids)
+          : null;
+
+      ctx.save();
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        const inRange = dist(this.player.cx, this.player.cy, a.x, a.y) <= MAX_ROPE_LENGTH;
+        const isLocked = lockedAnchor === a;
+
+        // Mounting strut
+        ctx.strokeStyle = 'rgba(130, 175, 220, 0.22)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(a.x, 36);
+        ctx.lineTo(a.x, a.y);
+        ctx.stroke();
+
+        // Outer ring
+        ctx.shadowColor = isLocked ? '#00ff88' : inRange ? '#00e5ff' : 'transparent';
+        ctx.shadowBlur = isLocked ? 20 : inRange ? 12 : 0;
+        ctx.strokeStyle = isLocked ? '#00ff88' : inRange ? '#00e5ff' : '#4a607a';
+        ctx.lineWidth = isLocked ? 3.5 : 2.5;
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, isLocked ? 18 : 13, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Core
+        ctx.fillStyle = isLocked ? '#ffffff' : inRange ? '#ffaa00' : '#35485e';
+        ctx.beginPath();
+        ctx.arc(a.x, a.y, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.font = '700 10px "Segoe UI", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = inRange ? '#dff7ff' : '#8291a3';
+        ctx.fillText(a.label, a.x, a.y + 31);
+      }
+      ctx.restore();
+    }
+
+    _renderAimReticle(ctx) {
+      const aim = this._getWorldAim();
+      const lockedEnemy = this.rope.findTargetEnemy(this.player, aim.x, aim.y, this.enemies, this.solids);
+      const lockedAnchor = this.rope.findTargetAnchor(this.player, aim.x, aim.y, this.level.anchors, this.solids);
+
+      ctx.save();
+      // Subtle aim line from player hand
+      ctx.strokeStyle = 'rgba(0, 229, 255, 0.18)';
+      ctx.setLineDash([5, 6]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(this.player.cx, this.player.cy - 6);
+      ctx.lineTo(aim.x, aim.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Enemy target lock ring
+      if (lockedEnemy && this.rope.mode !== 'grabbed_enemy') {
+        ctx.strokeStyle = '#ff3355';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(lockedEnemy.cx, lockedEnemy.cy, 28, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Crosshair at cursor
+      const col = lockedEnemy ? '#ff3355' : lockedAnchor ? '#00ff88' : '#00e5ff';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(aim.x, aim.y, 10, 0, Math.PI * 2);
+      ctx.moveTo(aim.x - 15, aim.y);
+      ctx.lineTo(aim.x - 6, aim.y);
+      ctx.moveTo(aim.x + 6, aim.y);
+      ctx.lineTo(aim.x + 15, aim.y);
+      ctx.moveTo(aim.x, aim.y - 15);
+      ctx.lineTo(aim.x, aim.y - 6);
+      ctx.moveTo(aim.x, aim.y + 6);
+      ctx.lineTo(aim.x, aim.y + 15);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * BOOTSTRAP
+   * ========================================================================== */
+  window.addEventListener('DOMContentLoaded', () => {
+    window.__ROPE_FIGHTER__ = new RopeFighterGame();
+  });
+})();
