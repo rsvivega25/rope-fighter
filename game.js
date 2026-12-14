@@ -964,3 +964,325 @@
       e.state = 'thrown';
       e.thrownTimer = 0.85;
       e.stunTimer = 0.85;
+      e.grabbed = false;
+
+      player.attackAnimTimer = 0.28;
+      player.facing = dirX >= 0 ? 1 : -1;
+
+      game.effects.spawnShockwave(e.cx, e.cy, '#ff3355', 60);
+      game.effects.spawnSparks(e.cx, e.cy, '#00e5ff', 16, 420);
+      game.effects.spawnText(e.cx, e.y - 18, 'THROW!', '#00e5ff', 1.15);
+      game.sound.throwEnemy();
+      game.addShake(7);
+
+      this.grabbedEnemy = null;
+      this.mode = 'idle';
+      this.pivots = [];
+      this.setStatus('READY', 'status-ready');
+    }
+
+    release(sound) {
+      if (this.mode === 'idle') return;
+      if (this.grabbedEnemy) {
+        this.grabbedEnemy.grabbed = false;
+        this.grabbedEnemy = null;
+      }
+      this.mode = 'idle';
+      this.pivots = [];
+      this.tension = 0;
+      this.setStatus('READY', 'status-ready');
+      if (sound) sound.ropeRelease();
+    }
+
+    /**
+     * Compute total fixed length between chained corner pivots
+     */
+    getFixedChainLength() {
+      let sum = 0;
+      for (let i = 0; i < this.pivots.length - 1; i++) {
+        sum += dist(this.pivots[i].x, this.pivots[i].y, this.pivots[i + 1].x, this.pivots[i + 1].y);
+      }
+      return sum;
+    }
+
+    update(dt, player, solids, input, game) {
+      this.glowPulse += dt * 7;
+      if (this.blockedTimer > 0) {
+        this.blockedTimer -= dt;
+        if (this.blockedTimer <= 0 && this.mode === 'idle') {
+          this.setStatus('READY', 'status-ready');
+        }
+      }
+
+      if (this.whipAnim) {
+        this.whipAnim.life -= dt;
+        if (this.whipAnim.life <= 0) this.whipAnim = null;
+      }
+
+      if (this.mode === 'idle') return;
+
+      const px = player.cx;
+      const py = player.cy - 6;
+
+      // 1. Shooting projectile hook toward target
+      if (this.mode === 'shooting') {
+        if (this.shotKind === 'enemy' && this.grabbedEnemy && !this.grabbedEnemy.dead) {
+          this.targetX = this.grabbedEnemy.cx;
+          this.targetY = this.grabbedEnemy.cy;
+        }
+        const dx = this.targetX - this.tipX;
+        const dy = this.targetY - this.tipY;
+        const rem = Math.hypot(dx, dy);
+        const step = ROPE_SHOT_SPEED * dt;
+
+        if (rem <= step) {
+          this.tipX = this.targetX;
+          this.tipY = this.targetY;
+
+          if (this.shotKind === 'enemy') {
+            const e = this.grabbedEnemy;
+            if (!e || e.dead) {
+              this.release();
+              return;
+            }
+            this.mode = 'grabbed_enemy';
+            this.grabTimer = 4.2;
+            e.grabbed = true;
+            e.state = 'grabbed';
+            e.stunTimer = 0.7;
+            e.takeDamage(12, 0, -120, game, '#00e5ff');
+            this.setStatus('ENEMY GRABBED', 'status-grabbed');
+            game.effects.spawnShockwave(e.cx, e.cy, '#ff3355', 48);
+            game.effects.spawnSparks(e.cx, e.cy, '#00e5ff', 14, 300);
+            game.effects.spawnText(e.cx, e.y - 16, 'GRABBED! RMB THROW', '#ffaa00', 1.0);
+            game.sound.grabEnemy();
+          } else {
+            // Verify line of sight wasn't interrupted during flight
+            let blocked = false;
+            for (let i = 0; i < solids.length; i++) {
+              const hit = segmentVsAABB(px, py, this.targetX, this.targetY, solids[i], -2);
+              if (hit && hit.t < 0.94) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) {
+              this.mode = 'idle';
+              this.blockedTimer = 0.6;
+              this.setStatus('BLOCKED', 'status-blocked');
+              game.effects.spawnSparks(this.targetX, this.targetY, '#ffaa00', 8, 190);
+              game.sound.ropeBlocked();
+              return;
+            }
+            this.mode = 'attached';
+            this.pivots = [{ x: this.targetX, y: this.targetY }];
+            this.totalLength = clamp(dist(px, py, this.targetX, this.targetY), MIN_ROPE_LENGTH, MAX_ROPE_LENGTH);
+            this.setStatus('SWINGING', 'status-swinging');
+            game.effects.spawnShockwave(this.targetX, this.targetY, '#00e5ff', 42);
+            game.effects.spawnSparks(this.targetX, this.targetY, '#00e5ff', 14, 280);
+            game.sound.ropeLatch();
+          }
+        } else {
+          this.tipX += (dx / rem) * step;
+          this.tipY += (dy / rem) * step;
+        }
+        return;
+      }
+
+      // 2. Grabbed Enemy Pull & Tether
+      if (this.mode === 'grabbed_enemy') {
+        const e = this.grabbedEnemy;
+        if (!e || e.dead) {
+          this.release();
+          return;
+        }
+
+        this.grabTimer -= dt;
+        if (this.grabTimer <= 0) {
+          this.release(game.sound);
+          return;
+        }
+
+        // Pull enemy toward an offset in front of player
+        const holdX = px + player.facing * 78;
+        const holdY = py - 18;
+        const dx = holdX - e.cx;
+        const dy = holdY - e.cy;
+        const d = Math.hypot(dx, dy) || 1;
+        const pullForce = e.type === 'heavy' ? 680 : 1050;
+
+        if (d > 24) {
+          e.vx = lerp(e.vx, (dx / d) * pullForce, clamp(dt * 11, 0, 1));
+          e.vy = lerp(e.vy, (dy / d) * pullForce, clamp(dt * 11, 0, 1));
+        } else {
+          e.vx *= 0.8;
+          e.vy *= 0.8;
+        }
+        e.stunTimer = 0.2;
+        this.tension = clamp(d / 320, 0.25, 1);
+        return;
+      }
+
+      // 3. Attached to Anchor / Surface — Rope Length Input, Wrapping, Pendulum Constraint
+      if (this.mode === 'attached') {
+        // Adjust rope length via W/Up (reel in) or S/Down (extend) or Mouse Wheel
+        let lengthDelta = 0;
+        if (input.reelIn) lengthDelta -= 360 * dt;
+        if (input.extendOut) lengthDelta += 320 * dt;
+        if (input.wheelDelta !== 0) {
+          lengthDelta += input.wheelDelta * 0.45;
+          input.wheelDelta = 0;
+        }
+
+        if (lengthDelta !== 0) {
+          this.totalLength = clamp(this.totalLength + lengthDelta, MIN_ROPE_LENGTH, MAX_ROPE_LENGTH);
+          if (lengthDelta < 0) {
+            this.setStatus('PULLING', 'status-swinging');
+            // Add subtle pull impulse toward pivot when reeling in
+            const ap = this.pivots[0];
+            const pdx = ap.x - px;
+            const pdy = ap.y - py;
+            const pDist = Math.hypot(pdx, pdy) || 1;
+            player.vx += (pdx / pDist) * 420 * dt;
+            player.vy += (pdy / pDist) * 420 * dt;
+          }
+        } else {
+          this.setStatus('SWINGING', 'status-swinging');
+        }
+
+        // Wrap around solid obstacles so rope NEVER passes through solid blocks
+        this._updateObstacleWrapping(px, py, solids);
+
+        const activePivot = this.pivots[0];
+        const fixedLen = this.getFixedChainLength();
+        const maxSegLen = Math.max(36, this.totalLength - fixedLen);
+
+        const dx = player.cx - activePivot.x;
+        const dy = player.cy - activePivot.y;
+        const curDist = Math.hypot(dx, dy);
+
+        if (curDist > 1e-4) {
+          const nx = dx / curDist;
+          const ny = dy / curDist;
+
+          // Tangential pump force from A / D when swinging
+          const swingDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+          if (swingDir !== 0) {
+            const tx = -ny;
+            const ty = nx;
+            // Ensure horizontal pump pushes in desired screen direction
+            const sign = tx >= 0 ? 1 : -1;
+            const pump = 880 * swingDir * sign;
+            player.vx += tx * pump * dt;
+            player.vy += ty * pump * dt;
+          }
+
+          if (curDist > maxSegLen) {
+            // Project player onto rope circle
+            const targetCx = activePivot.x + nx * maxSegLen;
+            const targetCy = activePivot.y + ny * maxSegLen;
+            player.x = targetCx - player.w * 0.5;
+            player.y = targetCy - player.h * 0.5;
+
+            // Remove outward radial velocity, preserve tangential swing momentum
+            const vRad = player.vx * nx + player.vy * ny;
+            if (vRad > 0) {
+              player.vx -= nx * vRad;
+              player.vy -= ny * vRad;
+            }
+            this.tension = clamp(0.35 + (curDist - maxSegLen) / 28 + Math.abs(vRad) / 900, 0.35, 1);
+          } else {
+            this.tension = 0.12;
+          }
+        }
+      }
+    }
+
+    _updateObstacleWrapping(px, py, solids) {
+      if (this.pivots.length === 0) return;
+      const p0 = this.pivots[0];
+
+      // Check if segment (player -> p0) clips any solid obstacle corner
+      if (this.pivots.length < 6) {
+        for (let i = 0; i < solids.length; i++) {
+          const box = solids[i];
+          const hit = segmentVsAABB(px, py, p0.x, p0.y, box, -1.5);
+          if (hit && hit.t > 0.04 && hit.t < 0.94) {
+            // Find best corner of box around the hit point
+            const corners = [
+              { x: box.x - 3, y: box.y - 3 },
+              { x: box.x + box.w + 3, y: box.y - 3 },
+              { x: box.x - 3, y: box.y + box.h + 3 },
+              { x: box.x + box.w + 3, y: box.y + box.h + 3 }
+            ];
+            let bestCorner = null;
+            let bestD = Infinity;
+            for (let c = 0; c < 4; c++) {
+              const corner = corners[c];
+              if (dist(corner.x, corner.y, p0.x, p0.y) < 10) continue;
+              const d = dist(corner.x, corner.y, hit.x, hit.y);
+              if (d < bestD) {
+                bestD = d;
+                bestCorner = corner;
+              }
+            }
+            if (bestCorner) {
+              this.pivots.unshift({ x: bestCorner.x, y: bestCorner.y, box });
+              break;
+            }
+          }
+        }
+      }
+
+      // Unwrap pivot[0] when line of sight from player to pivot[1] clears the corner
+      if (this.pivots.length > 1) {
+        const cornerPivot = this.pivots[0];
+        const nextPivot = this.pivots[1];
+        let clear = true;
+        for (let i = 0; i < solids.length; i++) {
+          const hit = segmentVsAABB(px, py, nextPivot.x, nextPivot.y, solids[i], -1);
+          if (hit && hit.t > 0.03 && hit.t < 0.96) {
+            clear = false;
+            break;
+          }
+        }
+        if (clear && dist(px, py, cornerPivot.x, cornerPivot.y) > 12) {
+          this.pivots.shift();
+        }
+      }
+    }
+
+    draw(ctx, player) {
+      const handX = player.cx + player.facing * 10;
+      const handY = player.cy - 6;
+
+      // Whip slash trail
+      if (this.whipAnim) {
+        const a = clamp(this.whipAnim.life / this.whipAnim.maxLife, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = this.whipAnim.color;
+        ctx.lineWidth = 4 * a + 1;
+        ctx.shadowColor = this.whipAnim.color;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(this.whipAnim.x1, this.whipAnim.y1);
+        const mx = (this.whipAnim.x1 + this.whipAnim.x2) * 0.5;
+        const my = (this.whipAnim.y1 + this.whipAnim.y2) * 0.5 - 24 * a;
+        ctx.quadraticCurveTo(mx, my, this.whipAnim.x2, this.whipAnim.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (this.mode === 'idle') return;
+
+      const points = [{ x: handX, y: handY }];
+      if (this.mode === 'shooting') {
+        points.push({ x: this.tipX, y: this.tipY });
+      } else if (this.mode === 'grabbed_enemy' && this.grabbedEnemy) {
+        points.push({ x: this.grabbedEnemy.cx, y: this.grabbedEnemy.cy });
+      } else if (this.mode === 'attached') {
+        for (let i = 0; i < this.pivots.length; i++) {
+          points.push(this.pivots[i]);
+        }
+      }
