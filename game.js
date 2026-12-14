@@ -1286,3 +1286,325 @@
           points.push(this.pivots[i]);
         }
       }
+
+      const ropeColor =
+        this.mode === 'grabbed_enemy'
+          ? '#ff4466'
+          : this.tension > 0.65
+          ? '#7df9ff'
+          : '#00e5ff';
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = ropeColor;
+      ctx.shadowBlur = 14 + this.tension * 10;
+
+      // Outer energy glow
+      ctx.strokeStyle = ropeColor;
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+
+      for (let i = 1; i < points.length; i++) {
+        const prev = points[i - 1];
+        const curr = points[i];
+        const segD = dist(prev.x, prev.y, curr.x, curr.y);
+        // Subtle realistic curved sag when slack or shooting wave
+        let sag = 0;
+        if (this.mode === 'shooting') {
+          sag = Math.sin(this.glowPulse * 3.5) * 16;
+        } else if (this.mode === 'attached' && i === 1) {
+          const maxSeg = Math.max(36, this.totalLength - this.getFixedChainLength());
+          const slackRatio = clamp((maxSeg - segD) / 140, 0, 1);
+          sag = slackRatio * 34;
+        } else if (this.mode === 'grabbed_enemy') {
+          sag = Math.sin(this.glowPulse * 4) * 6;
+        }
+
+        if (Math.abs(sag) > 0.5) {
+          const mx = (prev.x + curr.x) * 0.5;
+          const my = (prev.y + curr.y) * 0.5 + sag;
+          ctx.quadraticCurveTo(mx, my, curr.x, curr.y);
+        } else {
+          ctx.lineTo(curr.x, curr.y);
+        }
+      }
+      ctx.stroke();
+
+      // Inner bright core
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Anchor / hook tip glow
+      const endPt = points[points.length - 1];
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(endPt.x, endPt.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pivot wrap nodes
+      for (let i = 1; i < points.length - 1; i++) {
+        ctx.fillStyle = '#ffaa00';
+        ctx.beginPath();
+        ctx.arc(points[i].x, points[i].y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  /* ==========================================================================
+   * 7. PLAYER ENTITY (MOVEMENT, ANIMATIONS, COMBAT)
+   * ========================================================================== */
+  class Player {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+      this.w = 34;
+      this.h = 54;
+      this.vx = 0;
+      this.vy = 0;
+      this.hp = 100;
+      this.maxHp = 100;
+      this.facing = 1;
+      this.grounded = false;
+      this.coyoteTimer = 0;
+      this.jumpBufferTimer = 0;
+      this.invulnTimer = 0;
+      this.damageAnimTimer = 0;
+      this.attackAnimTimer = 0;
+      this.victoryMode = false;
+      this.animState = 'idle';
+      this.animTime = 0;
+      this.dustTimer = 0;
+      this.scarfPoints = [];
+      for (let i = 0; i < 6; i++) {
+        this.scarfPoints.push({ x: x + 17, y: y + 14 });
+      }
+    }
+
+    get cx() {
+      return this.x + this.w * 0.5;
+    }
+
+    get cy() {
+      return this.y + this.h * 0.5;
+    }
+
+    triggerJump() {
+      this.jumpBufferTimer = 0.14;
+    }
+
+    takeDamage(amount, knockX, knockY, game) {
+      if (this.invulnTimer > 0 || this.victoryMode || this.hp <= 0) return;
+      this.hp = Math.max(0, this.hp - amount);
+      this.invulnTimer = 0.65;
+      this.damageAnimTimer = 0.34;
+      this.vx = knockX;
+      this.vy = knockY;
+      game.addShake(8);
+      game.effects.spawnSparks(this.cx, this.cy, '#ff3355', 14, 320);
+      game.effects.spawnText(this.cx, this.y - 14, `-${amount}`, '#ff4d6d', 1.1);
+      game.sound.playerHurt();
+    }
+
+    update(dt, input, solids, jumpPads, rope, game) {
+      this.animTime += dt;
+      if (this.invulnTimer > 0) this.invulnTimer -= dt;
+      if (this.damageAnimTimer > 0) this.damageAnimTimer -= dt;
+      if (this.attackAnimTimer > 0) this.attackAnimTimer -= dt;
+
+      if (this.victoryMode) {
+        this.vx *= 0.85;
+        this.vy += GRAVITY * dt;
+        this._moveAndCollide(dt, solids);
+        this.animState = 'victory';
+        this._updateScarf(dt);
+        return;
+      }
+
+      // Horizontal acceleration (ground vs air vs swinging)
+      const moveDir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+      if (moveDir !== 0 && rope.mode !== 'attached') {
+        this.facing = moveDir;
+      } else if (rope.mode === 'attached' && Math.abs(this.vx) > 40) {
+        this.facing = this.vx > 0 ? 1 : -1;
+      }
+
+      const maxSpeed = 380;
+      if (this.grounded) {
+        const accel = 2600;
+        const decel = 2400;
+        if (moveDir !== 0) {
+          this.vx += moveDir * accel * dt;
+          if (Math.abs(this.vx) > maxSpeed && Math.sign(this.vx) === moveDir) {
+            this.vx = lerp(this.vx, moveDir * maxSpeed, clamp(dt * 8, 0, 1));
+          }
+        } else {
+          if (Math.abs(this.vx) <= decel * dt) this.vx = 0;
+          else this.vx -= Math.sign(this.vx) * decel * dt;
+        }
+      } else if (rope.mode !== 'attached') {
+        // Air steering without killing swing momentum
+        const airAccel = 1250;
+        if (moveDir !== 0) {
+          if (Math.abs(this.vx) < maxSpeed || Math.sign(this.vx) !== moveDir) {
+            this.vx += moveDir * airAccel * dt;
+          }
+        } else {
+          this.vx *= 1 - clamp(dt * 1.2, 0, 0.2);
+        }
+      }
+
+      // Coyote time & jump buffer
+      if (this.grounded) this.coyoteTimer = 0.11;
+      else if (this.coyoteTimer > 0) this.coyoteTimer -= dt;
+
+      if (this.jumpBufferTimer > 0) this.jumpBufferTimer -= dt;
+
+      if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0) {
+        this.vy = -690;
+        this.grounded = false;
+        this.coyoteTimer = 0;
+        this.jumpBufferTimer = 0;
+        game.effects.spawnDust(this.cx, this.y + this.h, 0, 7);
+        game.sound.jump();
+      } else if (this.jumpBufferTimer > 0 && rope.mode === 'attached') {
+        // Pressing jump while swinging gives an upward release kick!
+        rope.release(game.sound);
+        this.vy = Math.min(this.vy, -560);
+        this.jumpBufferTimer = 0;
+        game.effects.spawnDust(this.cx, this.y + this.h, 0, 6);
+        game.sound.jump();
+      }
+
+      // Gravity
+      this.vy = Math.min(MAX_FALL_SPEED, this.vy + GRAVITY * dt);
+
+      // Move and resolve platform collisions
+      this._moveAndCollide(dt, solids);
+
+      // Jump pads (Tutorial safety recovery)
+      for (let i = 0; i < jumpPads.length; i++) {
+        const pad = jumpPads[i];
+        if (rectsOverlap(this, pad)) {
+          this.vy = pad.boostY;
+          this.grounded = false;
+          game.effects.spawnShockwave(pad.x + pad.w * 0.5, pad.y, '#00ff88', 48);
+          game.effects.spawnText(this.cx, this.y - 12, 'BOOST!', '#00ff88', 0.95);
+          game.sound.jump();
+        }
+      }
+
+      // Running footstep dust
+      if (this.grounded && Math.abs(this.vx) > 150) {
+        this.dustTimer -= dt;
+        if (this.dustTimer <= 0) {
+          this.dustTimer = 0.14;
+          game.effects.spawnDust(this.cx - this.facing * 8, this.y + this.h, -this.vx * 0.25, 2);
+        }
+      }
+
+      // Select animation state
+      if (this.damageAnimTimer > 0) {
+        this.animState = 'damage';
+      } else if (this.attackAnimTimer > 0) {
+        this.animState = 'attacking';
+      } else if (rope.mode === 'attached' || rope.mode === 'grabbed_enemy' || rope.mode === 'shooting') {
+        this.animState = 'grappling';
+      } else if (!this.grounded) {
+        this.animState = 'jumping';
+      } else if (Math.abs(this.vx) > 35) {
+        this.animState = 'running';
+      } else {
+        this.animState = 'idle';
+      }
+
+      this._updateScarf(dt);
+    }
+
+    _moveAndCollide(dt, solids) {
+      // X axis
+      this.x += this.vx * dt;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (rectsOverlap(this, s)) {
+          if (this.vx > 0) this.x = s.x - this.w;
+          else if (this.vx < 0) this.x = s.x + s.w;
+          this.vx = 0;
+        }
+      }
+
+      // Y axis
+      this.y += this.vy * dt;
+      this.grounded = false;
+      for (let i = 0; i < solids.length; i++) {
+        const s = solids[i];
+        if (rectsOverlap(this, s)) {
+          if (this.vy > 0) {
+            this.y = s.y - this.h;
+            this.vy = 0;
+            this.grounded = true;
+          } else if (this.vy < 0) {
+            this.y = s.y + s.h;
+            this.vy = 0;
+          }
+        }
+      }
+    }
+
+    _updateScarf(dt) {
+      const anchorX = this.cx - this.facing * 4;
+      const anchorY = this.y + 15;
+      this.scarfPoints[0].x = anchorX;
+      this.scarfPoints[0].y = anchorY;
+      for (let i = 1; i < this.scarfPoints.length; i++) {
+        const prev = this.scarfPoints[i - 1];
+        const curr = this.scarfPoints[i];
+        curr.x += (-this.facing * 40 + Math.sin(this.animTime * 8 + i) * 28) * dt;
+        curr.y += (55 + Math.cos(this.animTime * 6 + i) * 18) * dt;
+        const dx = curr.x - prev.x;
+        const dy = curr.y - prev.y;
+        const d = Math.hypot(dx, dy) || 1;
+        const segLen = 6.5;
+        if (d > segLen) {
+          curr.x = prev.x + (dx / d) * segLen;
+          curr.y = prev.y + (dy / d) * segLen;
+        }
+      }
+    }
+
+    draw(ctx, rope) {
+      const flash = this.invulnTimer > 0 && Math.floor(this.invulnTimer * 18) % 2 === 0;
+      const cx = this.cx;
+      const footY = this.y + this.h;
+
+      ctx.save();
+      if (flash) ctx.globalAlpha = 0.5;
+
+      // Glowing aura when grappling
+      if (this.animState === 'grappling') {
+        ctx.save();
+        ctx.globalAlpha = 0.28;
+        ctx.fillStyle = '#00e5ff';
+        ctx.beginPath();
+        ctx.arc(cx, this.cy, 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Flowing Scarf
+      ctx.save();
+      ctx.strokeStyle = this.animState === 'damage' ? '#ff3355' : '#00e5ff';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(this.scarfPoints[0].x, this.scarfPoints[0].y);
+      for (let i = 1; i < this.scarfPoints.length; i++) {
+        ctx.lineTo(this.scarfPoints[i].x, this.scarfPoints[i].y);
+      }
+      ctx.stroke();
